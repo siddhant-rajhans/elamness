@@ -25,7 +25,7 @@ Leave it running, and run `elam open` in a second window. It has no sandbox for 
 
 In a terminal, `elam` is `%LOCALAPPDATA%\Programs\Elamness\elam.cmd`; the installer does not change your `PATH`. The app lets agents run in any folder inside your home folder.
 
-**To build the installer:** `python tools/build_mxc.py`, `uv run --no-project python tools/build_runtime.py desktop/src-tauri/runtime`, then in `desktop`, `npm ci` and `npx tauri build --config src-tauri/with-runtime.json`. `python tools/try_installer.py` then installs it, uses it, installs it over itself while it runs and removes it. That trial passed from start to end on a Windows 11 PC on 30 December 2026. CI does the same when a commit asks for it, on Windows Server 2025 (x64) and Windows 11 (ARM), where it has not passed yet: on 24 December it stopped at a mistake in the trial itself. That one is corrected, and so is another that came after it.
+**To build the installer:** `python tools/build_mxc.py`, `uv run --no-project python tools/build_runtime.py desktop/src-tauri/runtime`, then in `desktop`, `npm ci` and `npx tauri build --config src-tauri/with-runtime.json`. `python tools/try_installer.py` then installs it, uses it, installs it over itself while it runs and removes it. That trial passed from start to end on a Windows 11 PC on 30 December 2026. CI does the same when a commit asks for it, on Windows Server 2025 (x64) and Windows 11 (ARM), and has Elamness install Git there too. It passed on both on 31 December 2026.
 
 **Updating:** run the newer installer. When the daemon is running it asks first, since going on stops it and its agents. **Removing** it, in Windows Settings, leaves your log and workspaces in `%LOCALAPPDATA%\elamness`; delete that folder too if you want them gone.
 
@@ -69,6 +69,7 @@ Why not the others:
 ## Not done
 
 - Signing the installer, one for ARM processors in the release, and updates from inside the app.
+- Pressing **Install Git** where Windows asks an administrator first. CI's accounts have those rights from the start, so Windows does not ask there.
 - A run of either agent on a real model. For Claude Code, the form of a Windows path in its rules (`//c/Users/...`), and that the hook behind a one-time approval is started without a shell, are from its documentation.
 
 ## Checks and their sandbox

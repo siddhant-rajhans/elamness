@@ -255,8 +255,8 @@ Elamness is early, and some of it has been checked only with the mock agent. Bef
 
 - [What has not been run against real agents](docs/milestone-1.md#not-checked-against-real-agents), such as a judge that sends work back in a real run, and ssh on macOS.
 - [Known limits](docs/milestone-1.md#known-limits), and the limits listed under each piece of [milestone 1](docs/milestone-1.md).
-- [The sandbox's limits](docs/milestone-2.md#known-limits): a command in it can still read your other files, and its real tests have run on CI only.
-- [The check's limits](docs/milestone-2.md#a-check-known-limits): a check runs what the agent wrote, and a sandboxed check has not yet been run with a real agent.
+- [The sandbox's limits](docs/milestone-2.md#known-limits): a command in it can still read your other files.
+- [The check's limits](docs/milestone-2.md#a-check-known-limits): a check runs what the agent wrote. In its sandbox it has been tried with the real Claude Code program and [scripted answers](bench/README.md), and hardly yet with a real model.
 - [The limits of several attempts](docs/milestone-2.md#several-attempts-known-limits): no queue, cost multiplies with attempts, and the workspaces stay until you remove them. Two real agents side by side have not been run yet.
 - [The limits of landing](docs/milestone-2.md#landing-known-limits): nothing is pushed, a conflict is yours to resolve, the check runs in a fresh checkout without ignored files such as a virtual environment, landing commits are not signed, and merges need git 2.38.
 - [Who can grant](docs/milestone-1.md#who-can-grant): anything that holds the token can approve, and a worker you let run any command runs as you.
