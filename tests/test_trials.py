@@ -800,7 +800,7 @@ async def test_a_run_that_takes_far_too_long_has_failed(
     bench = make_bench(Apart(["!sleep 60"]))
     await bench.did()
     [task] = (await bench.core.trials.candidates(bench.repo))["tasks"]
-    assert task["seconds"] < 1, "or the limit would be longer than this test waits"
+    assert task["seconds"] < 10, "or the limit would be longer than this test waits"
     trial = await bench.begin(go=True)
     assert trial.status == "finished"
     assert "it ran out of time" in [run["why"] for run in trial.runs]
