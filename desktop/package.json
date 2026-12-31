@@ -1,7 +1,7 @@
 {
   "name": "elamness-desktop",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The Elamness desktop app: the daemon's web screen in a native window, with a menu bar count.",
   "scripts": {
     "tauri": "tauri",

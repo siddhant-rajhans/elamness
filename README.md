@@ -33,7 +33,7 @@ A finished run waiting for review, from a real Elamness run with a scripted mode
 You need Git and [uv](https://docs.astral.sh/uv/), and Claude Code or the Codex CLI, installed and signed in the way you normally use it.
 
 ```bash
-uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.4/elamness-0.1.4-py3-none-any.whl
+uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.5/elamness-0.1.5-py3-none-any.whl
 elam daemon --allow-root ~/code     # agents may run only under ~/code; leave it running
 ```
 
@@ -41,11 +41,11 @@ Give `--allow-root` the folder your projects are in; in PowerShell, `$HOME\code`
 
 **To update,** stop the daemon with `elam stop`, install the newer file the same way and start the daemon again. What is open in the inbox stays. While an agent is at work `elam stop` changes nothing and says so; `elam stop --now` interrupts it, and approving its item in the inbox resumes it.
 
-**On a Mac with Apple silicon** the same screen also comes as an app: `Elamness_0.1.4_aarch64.dmg` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.4). Install the package above first; the app starts it. The app is not notarized by Apple yet, so after a download macOS stops its first start: allow it under System Settings, Privacy & Security, with **Open Anyway**.
+**On a Mac with Apple silicon** the same screen also comes as an app: `Elamness_0.1.5_aarch64.dmg` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.5). Install the package above first; the app starts it. The app is not notarized by Apple yet, so after a download macOS stops its first start: allow it under System Settings, Privacy & Security, with **Open Anyway**.
 
 **On Linux** checks run in bubblewrap: `sudo apt install bubblewrap`. Ubuntu 24.04 needs [three commands](docs/quickstart.md#ubuntu-2404-and-containers) for it. The release has the app as a `.deb` for Intel and AMD (`amd64`) and for ARM (`arm64`), and as an AppImage for Intel and AMD. The [desktop guide](desktop/README.md) says how it works with the daemon.
 
-**On Windows 11** an installer brings everything Elamness needs: the app, a Python of its own and the sandbox for checks. It is `Elamness_0.1.4_x64-setup.exe` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.4), or `Elamness_0.1.4_arm64-setup.exe` for an ARM processor, and its first page helps with Git and Claude Code. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. The commands above work in PowerShell too, with Git for Windows. [docs/windows.md](docs/windows.md#install) has both ways.
+**On Windows 11** an installer brings everything Elamness needs: the app, a Python of its own and the sandbox for checks. It is `Elamness_0.1.5_x64-setup.exe` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.5), or `Elamness_0.1.5_arm64-setup.exe` for an ARM processor, and its first page helps with Git and Claude Code. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. The commands above work in PowerShell too, with Git for Windows. [docs/windows.md](docs/windows.md#install) has both ways.
 
 **From source,** with Python 3.11 or newer:
 
@@ -261,6 +261,7 @@ Elamness is early, and some of it has been checked only with the mock agent. Bef
 - [The check's limits](docs/milestone-2.md#a-check-known-limits): a check runs what the agent wrote. In its sandbox it has been tried with the real Claude Code program and [scripted answers](bench/README.md), and hardly yet with a real model.
 - [The limits of several attempts](docs/milestone-2.md#several-attempts-known-limits): no queue, cost multiplies with attempts, and the workspaces stay until you remove them. Two real agents side by side have not been run yet.
 - [The limits of landing](docs/milestone-2.md#landing-known-limits): nothing is pushed, a conflict is yours to resolve, the check runs in a fresh checkout without ignored files such as a virtual environment, landing commits are not signed, and merges need git 2.38.
+- [What a trial of a skill does not show](docs/skill-trials.md#what-it-does-not-show). Trials have run with the real Claude Code and Codex on scripted answers, and not yet with a real model.
 - [Who can grant](docs/milestone-1.md#who-can-grant): anything that holds the token can approve, and a worker you let run any command runs as you.
 
 ## Development

@@ -13,7 +13,7 @@ body:
     attributes:
       label: Elamness version
       description: The output of `elam --version`, and the commit if you run from a clone.
-      placeholder: elamness 0.1.4
+      placeholder: elamness 0.1.5
     validations:
       required: true
   - type: input

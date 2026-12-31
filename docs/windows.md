@@ -6,7 +6,7 @@ A few tests are skipped there: those about things Windows does not have, such as
 
 ## Install
 
-**With the installer.** It brings the app, a Python of its own with Elamness in it, and the sandbox for checks. The [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.4) has one for Intel and AMD processors, `Elamness_0.1.4_x64-setup.exe`, and one for ARM processors, `Elamness_0.1.4_arm64-setup.exe`. It asks for no administrator, and installs in `%LOCALAPPDATA%\Programs\Elamness`.
+**With the installer.** It brings the app, a Python of its own with Elamness in it, and the sandbox for checks. The [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.5) has one for Intel and AMD processors, `Elamness_0.1.5_x64-setup.exe`, and one for ARM processors, `Elamness_0.1.5_arm64-setup.exe`. It asks for no administrator, and installs in `%LOCALAPPDATA%\Programs\Elamness`.
 
 1. Run it. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. Where Smart App Control is on, Windows does not run it at all; leave that on, and wait for a signed one.
 2. Open Elamness from the Start menu. It starts the daemon by itself, and shows what a first run still needs.
@@ -19,7 +19,7 @@ In a terminal, `elam` is `%LOCALAPPDATA%\Programs\Elamness\elam.cmd`; the instal
 **With the package.** You need [uv](https://docs.astral.sh/uv/), Git for Windows and an agent. In PowerShell:
 
 ```powershell
-uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.4/elamness-0.1.4-py3-none-any.whl
+uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.5/elamness-0.1.5-py3-none-any.whl
 elam daemon --allow-root $HOME\code
 ```
 
