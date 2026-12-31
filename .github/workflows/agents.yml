@@ -10,7 +10,7 @@ on:
   schedule:
     - cron: "23 10 * * 1"
   push:
-    branches: [main, agents-check]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   agents:
     if: >-
-      github.event_name != 'push' || github.ref_name == 'agents-check'
+      github.event_name != 'push'
       || contains(github.event.head_commit.message, '[all checks]')
       || contains(github.event.head_commit.message, '[agents]')
     name: ${{ matrix.os }}
