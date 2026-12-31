@@ -40,7 +40,7 @@ jobs:
         run: python tools/build_mxc.py
       - run: uv sync --locked
       - run: uv run elam sandbox
-      - run: uv run pytest tests/test_sandbox_windows.py -v --durations 8
+      - run: uv run pytest tests/test_sandbox_windows.py tests/test_trial_sandbox.py -v --durations 8
       - name: The same from an account that is not an administrator
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -71,7 +71,7 @@ jobs:
           set GIT_CONFIG_VALUE_0=*
           cd /d $base\source
           whoami /groups | findstr S-1-5-32-544 && echo AN ADMINISTRATOR && exit 9
-          uv sync --locked && uv run elam sandbox && uv run pytest tests/test_sandbox_windows.py -v --durations 8
+          uv sync --locked && uv run elam sandbox && uv run pytest tests/test_sandbox_windows.py tests/test_trial_sandbox.py -v --durations 8
           echo ended %ERRORLEVEL%
           "@ | Set-Content "$base\run.cmd" -Encoding ascii
           $who = New-Object pscredential("elamplain", (ConvertTo-SecureString $word -AsPlainText -Force))

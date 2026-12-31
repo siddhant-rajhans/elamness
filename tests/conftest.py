@@ -56,8 +56,8 @@ def checks_are_written_for_sh(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The tests' checks are lines for /bin/sh, so on Windows Git's sh reads them, from a
-    file. What Elamness starts itself there, cmd.exe, is in test_sandbox_windows.py."""
-    if request.path.stem == "test_sandbox_windows":
+    file. What Elamness starts itself there, cmd.exe, is in the tests of the real sandbox."""
+    if request.path.stem in ("test_sandbox_windows", "test_trial_sandbox"):
         return
     shell = Path(system.git()[0]).parent.parent / "bin" / "sh.exe"
 
