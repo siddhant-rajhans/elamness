@@ -79,7 +79,7 @@ the skill test-first helped: 8 of 9 runs passed with it, 1 of 9 without it
 
 You can close the terminal: the daemon goes on, and the result waits in your inbox. A table of every run follows it, and `elam show SESSION` and `elam diff SESSION` open one.
 
-**On the web screen** it is **Evals**, then **Try a skill**. What a trial would take waits in the inbox with a button to start it, and its page shows every run as it ends.
+**On the web screen** it is **Evals**, then **Try a skill**. What a trial would take waits in the inbox with a button to start it, and its page shows every run as it ends. **Try it again** on the page of one that is over opens the form with all that it was asked for, so that a missing setup command is all there is to type.
 
 | Option of `elam trial run` | |
 |---|---|

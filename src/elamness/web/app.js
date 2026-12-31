@@ -3249,8 +3249,8 @@ function trialLines(body, lines) {
 }
 
 /** One trial: what it says, how each side did, what can be done, and every run. */
-async function drawTrial(trialId, current) {
-  if (!trialId) return drawTrialForm(current);
+async function drawTrial(trialId, current, options = {}) {
+  if (!trialId) return drawTrialForm(current, options.again);
   const path = `/v1/trials/${encodeURIComponent(trialId)}`;
   const top = el("section", { cls: "card" });
   const runs = el("div");
@@ -3280,6 +3280,7 @@ function trialTop(trial) {
   const held = holds.get(holder.id);
   const buttons = logic.trialActions(trial).map((action) =>
     button(action.label, trialDecision(trial.id, action, holder), { primary: action.verb === "start" }));
+  if (!buttons.length) buttons.push(button("Try it again", () => show("trial", null, { again: trial }), { title: "Opens the form with all that this one was asked for" }));
   return [
     el("div", { cls: "card-head" },
       el("span", { cls: ["badge", "state"] }, el("span", { cls: ["dot", "dot-" + state.dot] }), state.word),
@@ -3364,15 +3365,16 @@ function trialFacts(trial) {
       field("project folder", trial.folder),
       field("agent", [trial.harness, trial.model].filter(Boolean).join("/")),
       field("permission rules", (trial.allow_tools || []).join(", ")),
-      field("first in each copy", trial.setup),
+      field("setup command", trial.setup),
       field("trial", el("span", { cls: "data", text: trial.id })),
       field("begun", logic.exactTime(trial.created_at)),
     ),
   );
 }
 
-/** The form that begins a trial. What it takes is shown, and asked about, before any run. */
-async function drawTrialForm(current) {
+/** The form that begins a trial. What it takes is shown, and asked about, before any run. With
+ * an earlier trial in `again`, it has all that this one was asked for, to be changed. */
+async function drawTrialForm(current, again = null) {
   const [{ harnesses }, { sessions }] = await Promise.all([
     api("GET", "/v1/harnesses"),
     api("GET", "/v1/sessions" + logic.query({ newest: NEWEST })),
@@ -3412,7 +3414,8 @@ async function drawTrialForm(current) {
     const choices = found ? logic.skillChoices(found, harness.value) : [];
     fill(skill, choices.map((choice) => el("option", { attrs: { value: choice.name }, text: choice.words })),
       el("option", { attrs: { value: OTHER }, text: choices.length ? "Another one, from its folder" : "From its folder" }));
-    skill.value = choices.some((choice) => choice.name === before) ? before : choices.length ? choices[0].name : OTHER;
+    const listed = choices.some((choice) => choice.name === before) || (before === OTHER && folder.value);
+    skill.value = listed ? before : choices.length ? choices[0].name : OTHER;
     folderRow.hidden = skill.value !== OTHER;
     model.placeholder = harness.value ? "Use the agent’s default" : "The one used then";
   };
@@ -3488,7 +3491,7 @@ async function drawTrialForm(current) {
       picks,
       el("div", { cls: "pair" }, setting("trial-tasks", "How many past tasks", tasks), setting("trial-times", "Runs of each, on each side", times, "Raised where fewer could show nothing.")),
       el("div", { cls: "pair" }, setting("trial-harness", "Agent", harness), setting("trial-model", "Model", model)),
-      setting("trial-setup", "First in each fresh copy", setup, "A command that installs what the check needs, with the network. A copy holds only what git tracks and new files, no installed packages."),
+      setting("trial-setup", "Setup command", setup, "Runs first in each fresh copy, with the network, to install what the check needs. A copy holds only what git tracks and new files, no installed packages."),
       setting("trial-minutes", "Minutes a run may take", minutes, "Left blank: three times what the past one took, and 15 at least."),
       setting("trial-allow", "Extra permission rules", allow, "One rule per line. Both sides get them.")));
   drawSkills();
@@ -3500,7 +3503,12 @@ async function drawTrialForm(current) {
       el("div", {}, label("trial-skill", "Skill"), skill),
       folderRow, advanced, error,
       el("div", { cls: "run-actions" }, el("p", { cls: "hint", text: "This part is free. What the runs take is shown before any of them starts." }), submit))));
-  const last = logic.checkedFolder(sessions);
+  if (again) {
+    const asked = logic.trialAsked(again);
+    for (const [box, key] of [[folder, "folder"], [harness, "harness"], [model, "model"], [tasks, "tasks"], [times, "times"], [setup, "setup"], [minutes, "minutes"], [allow, "allow"]]) box.value = asked[key];
+    advanced.open = true;
+  }
+  const last = again ? again.folder : logic.checkedFolder(sessions);
   if (last) {
     cwd.value = last;
     look();

@@ -189,6 +189,31 @@ test("the form finds the past tasks and the skills there, and posts what elam tr
   assert.equal(main.querySelector("h1").textContent, "Trial of the skill tidy");
 });
 
+test("one that is over can be tried again, with all it was asked for in the form", async () => {
+  trial = { ...base, status: "impossible", title: "the skill tidy could not be tried", notes: ["A copy lacks node_modules/"], runs: [], tasks: [], wanted: 3, minutes: 30, setup: null };
+  listed = [trial];
+  await ids["tab-score"].fire("click");
+  await settle();
+  await main.querySelectorAll(".trial-row")[0].fire("click");
+  await settle();
+  assert.deepEqual(main.querySelectorAll(".buttons")[0].querySelectorAll("button").map((one) => one.textContent), ["Try it again"]);
+  await byLabel(main, "Try it again")[0].fire("click");
+  await settle();
+  assert.equal(main.querySelector("h1").textContent, "Try a skill");
+  assert.equal(field("trial-skill").value, "", "it goes by its folder, though one of that name is listed");
+  assert.equal(field("trial-folder").value, "/shelf/tidy");
+  assert.equal(main.querySelectorAll("details").at(-1).open, true, "what is to change is in sight");
+  field("trial-setup").value = "npm ci";
+  await byLabel(main, "Get it ready")[0].fire("click");
+  await settle();
+  assert.deepEqual(posts().at(-1).body, {
+    cwd: "/work/shop", skill: "/shelf/tidy", sessions: [], tasks: 3, times: 2, harness: "claude", model: "opus",
+    allow_tools: ["Bash(npm test)"], setup: "npm ci", minutes: 30,
+  });
+  trial = { ...base, ...states.finished };
+  listed = [trial];
+});
+
 test("a folder with nothing to run again says what can be", () => {
   assert.deepEqual(pastTaskWords({ tasks: [], others: { "there was no check": 1 } }), [
     "No past task here can be run again.",

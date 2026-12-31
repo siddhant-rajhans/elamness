@@ -1622,6 +1622,21 @@ export function skillChoices(found, harness = "") {
     .map((skill) => ({ name: skill.name, words: skill.description ? `${skill.name}: ${short(skill.description, 90)}` : skill.name }));
 }
 
+/** What an earlier trial was asked for, as the fields of the form have it. Its skill goes by
+ * its folder, which is right wherever the agent finds it. */
+export function trialAsked(trial) {
+  return {
+    folder: trial.skill.source || "",
+    harness: trial.harness || "",
+    model: trial.model || "",
+    tasks: String(trial.wanted || ""),
+    times: String(trial.times || ""),
+    setup: trial.setup || "",
+    minutes: trial.minutes ? String(trial.minutes) : "",
+    allow: (trial.allow_tools || []).join("\n"),
+  };
+}
+
 /** The body `POST /v1/trials` wants for the form that begins a trial. Throws an Error whose
  * message can be shown as it is. */
 export function trialBody(form) {

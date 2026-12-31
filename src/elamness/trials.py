@@ -1075,8 +1075,8 @@ def _fails_there(after: Mapping[str, Any]) -> str:
     why = "its check fails in a clean copy even on the work that passed then"
     if after["lacked"]:
         why += (
-            f". A copy lacks what git ignores, such as {', '.join(after['lacked'][:3])}: give the "
-            "command that gets one ready, with --setup"
+            f". A copy lacks what git ignores, such as {', '.join(after['lacked'][:3])}: try "
+            "again with the setup command that installs it (--setup)"
         )
     return why
 
