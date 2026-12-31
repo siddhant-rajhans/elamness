@@ -994,3 +994,62 @@ def test_a_cancelled_command_takes_the_programs_it_detached_with_it(tmp_path: Pa
         assert not procs.any_started()
     finally:
         kill(pid)
+
+
+@pytest.mark.parametrize("steps", range(5))
+def test_a_command_cancelled_while_it_is_being_started_leaves_nothing_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: int
+) -> None:
+    """On a busy computer the shell has started a program of its own before asyncio has
+    the shell in hand. Which step of the start a cancel must fall on to find it so differs
+    between Python versions, so each of the first ones gets its turn."""
+    pid_file = tmp_path / "pid"
+    pids: list[int] = []
+    asked: list[bool] = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*args: Any, **options: Any) -> asyncio.subprocess.Process:
+        asked.append(True)
+        return await real(*args, **options)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+
+    def busy() -> None:  # nothing else in this process goes on meanwhile
+        deadline = time.monotonic() + 20
+        while not (pid_file.exists() and pid_file.read_text().endswith("\n")):
+            assert time.monotonic() < deadline, "the command did not start"
+            time.sleep(0.01)
+        pids.append(int(pid_file.read_text()))
+
+    async def cancel_it() -> None:
+        running = asyncio.create_task(
+            sandbox.run(
+                ["sh", "-c", "sleep 60 & echo $! > pid; wait"],
+                folder=tmp_path,
+                state_home=tmp_path / "s",
+                env=child_env(),
+                unsandboxed=True,
+                timeout=60,
+            )
+        )
+        async with asyncio.timeout(20):
+            while not asked:
+                await asyncio.sleep(0)
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        busy()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            async with asyncio.timeout(20):
+                await running
+
+    try:
+        asyncio.run(cancel_it())
+        deadline = time.monotonic() + 5
+        while not process_gone(pids[0]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert process_gone(pids[0]), "the shell's program went with the cancelled command"
+        assert not procs.any_started()
+    finally:
+        for pid in pids:
+            kill(pid)

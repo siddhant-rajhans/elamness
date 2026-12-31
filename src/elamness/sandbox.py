@@ -39,7 +39,7 @@ import sys
 import tempfile
 import time
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Coroutine, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -790,16 +790,17 @@ async def _execute(
 ) -> SandboxResult:
     started = time.monotonic()
     mark = procs.mark()
+    start = asyncio.create_subprocess_exec(
+        *argv,
+        cwd=str(cwd),
+        env={**env, **mark},
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        **system.own_group(),
+    )
     try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=str(cwd),
-            env={**env, **mark},
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            **system.own_group(),
-        )
+        proc, cancelled = await _in_hand(start)
     except OSError as exc:
         raise ElamError(f"could not start {argv[0]}: {exc.strerror or exc}") from None
     try:
@@ -832,6 +833,8 @@ async def _execute(
     timed_out = False
     swept = False
     try:
+        if cancelled:
+            raise asyncio.CancelledError
         deadline = started + timeout
         while proc.returncode is None and time.monotonic() < deadline:
             await asyncio.sleep(EXIT_POLL_SECONDS)
@@ -886,6 +889,25 @@ async def _execute(
         seconds=round(time.monotonic() - started, 3),
         sandbox=kind,
     )
+
+
+async def _in_hand(
+    start: Coroutine[Any, Any, asyncio.subprocess.Process],
+) -> tuple[asyncio.subprocess.Process, bool]:
+    """The process `start` makes, and whether a cancel came while it was being made. That
+    cancel waits until there is a process to end: the command may have started programs
+    already, and asyncio, cancelled here, ends none of them. Before Python 3.13 it even
+    waits for them to end by themselves."""
+    making = asyncio.ensure_future(start)
+    cancelled = False
+    while not making.done():
+        try:
+            await asyncio.wait({making})
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled and making.exception() is not None:
+        raise asyncio.CancelledError
+    return making.result(), cancelled
 
 
 async def _end_groups(proc: asyncio.subprocess.Process, seen: dict[int, str], sig: int) -> int:
