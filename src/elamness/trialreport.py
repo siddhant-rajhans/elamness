@@ -30,6 +30,11 @@ FINISHED, CANCELLED, IMPOSSIBLE = "finished", "cancelled", "impossible"
 # How many of its runs go at once.
 AT_ONCE = 2
 ASKED_SHOWN = 80
+# Its runs may cost so many times what was said of them before it asks again, and a dollar at
+# least: nobody wants to be asked about cents.
+DEARER = 2
+ASKS_FROM_USD = 1.0
+ASKS_AGAIN = " Once the runs have cost twice that, it asks before the next one."
 
 
 # ---------------------------------------------------------------- counting
@@ -126,6 +131,21 @@ def _pace(tasks: list[dict[str, Any]], agent: float) -> float:
         for key in ("ready_seconds", "seconds")
     )
     return max((ready + agent + check) / AT_ONCE, ready, check)
+
+
+def too_dear(state: State, trial: TrialView) -> tuple[float, str] | None:
+    """What its runs have cost, and that in words, once it is far more than the person said yes
+    to: the next run is not covered by that yes."""
+    expected = estimate(trial)["cost_usd"]
+    if expected is None:
+        return None
+    spent = sum(ran(state.sessions[run["session_id"]])["cost_usd"] or 0.0 for run in trial.runs)
+    if spent < max(DEARER * expected, DEARER * trial.agreed_usd, ASKS_FROM_USD):
+        return None
+    return spent, (
+        f"its runs have cost ${spent:.2f} so far, and about ${expected:.2f} was expected for all "
+        "of them"
+    )
 
 
 def summary(state: State, trial: TrialView) -> dict[str, Any]:
@@ -280,9 +300,10 @@ def _cost_guess(trial: TrialView) -> str:
         dated = f" of {guess['prices_as_of']}" if guess["prices_as_of"] else ""
         how = f"are estimated to have cost at {price_list(trial.harness)} list prices{dated}"
     plan = "; on your own sign-in it comes off your plan" if guess["on_a_plan"] else ""
+    again = DEARER * guess["cost_usd"] >= ASKS_FROM_USD
     return (
         f"About ${guess['cost_usd']:.2f} at API prices, going by what the past runs {how}{plan}."
-        f"{took}"
+        f"{ASKS_AGAIN if again else ''}{took}"
     )
 
 

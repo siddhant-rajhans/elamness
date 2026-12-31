@@ -123,6 +123,7 @@ class Answer:
     until: datetime | None = None
     at_once: bool = False
     spares_plan: bool = False
+    over_usd: float | None = None
 
 
 async def _no_objection(_harness: str) -> None:
@@ -664,6 +665,11 @@ class TrialManager:
         taken = len(self._state.active_sessions()) + coming
         return ours < AT_ONCE and (taken + 1 < self._max_active or not taken)
 
+    def _too_dear(self, trial: TrialView) -> Answer | None:
+        """Its runs cost far more than the person was told when they said yes."""
+        found = trialreport.too_dear(self._state, trial)
+        return Answer(NO_ANSWER, found[1], over_usd=found[0]) if found else None
+
     async def _used_up(self, trial: TrialView) -> Answer | None:
         """Most of the person's plan is used, and what is left is theirs."""
         if trial.all_plan:
@@ -686,8 +692,8 @@ class TrialManager:
         source = self._paths.trials / trial.id / SKILL / name
         tests, kept = task.get("tests"), self._tests_of(trial, task)
         try:
-            if used_up := await self._used_up(trial):
-                return used_up
+            if held := self._too_dear(trial) or await self._used_up(trial):
+                return held
             if trial.installed:
                 await asyncio.to_thread(_still_installed, trial, places)
             await asyncio.to_thread(sandbox.detect)  # found once, and the start asks for it
@@ -700,6 +706,8 @@ class TrialManager:
                     await self._next()
                 if trial.status != RUNNING:  # it was ended while this copy was made
                     return None
+                if held := self._too_dear(trial):  # by what has run meanwhile
+                    return held
                 own = [expand(r, copy.top.resolve()) for r in _own_rules(task, trial.harness)]
                 session_id = self._sessions.start(
                     harness=trial.harness,
@@ -803,6 +811,7 @@ class TrialManager:
                 "why": answer.why,
                 "until": _stamp(until) if until else None,
                 "spares_plan": answer.spares_plan,
+                "over_usd": answer.over_usd,
                 "item_id": item_id,
             },
         )

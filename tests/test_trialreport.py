@@ -107,7 +107,8 @@ def test_what_it_would_take() -> None:
         "Each task runs 3 times with the skill and 3 times without it, by claude, 2 at once, each "
         "in a fresh copy of the folder as it was. The task's own check says which runs pass.",
         "About $9.00 at API prices, going by what the past runs were reported to cost; on your own "
-        "sign-in it comes off your plan. About 15m 00s in all.",
+        "sign-in it comes off your plan. Once the runs have cost twice that, it asks before the "
+        "next one. About 15m 00s in all.",
         "If all 9 runs with it pass, it counts as a help when at most 4 of the 9 without it do.",
         "task 1: do thing 1",
         "task 2: do thing 2",
@@ -142,7 +143,7 @@ def test_the_time_it_takes_has_the_checks_and_the_copies_in_it(
         (
             {"cost_reported": False, "prices_as_of": "2026-12-20", "billing": "api"},
             "About $9.00 at API prices, going by what the past runs are estimated to have cost at "
-            "Anthropic's list prices of 2026-12-20. About",
+            "Anthropic's list prices of 2026-12-20. Once the runs have cost twice that,",
         ),
         ({"cost_usd": None}, "What the runs will cost is not known. About 15m"),
         ({"harness": "codex"}, "What the runs will cost is not known.\n"),
@@ -155,6 +156,26 @@ def test_the_time_it_takes_has_the_checks_and_the_copies_in_it(
 def test_what_is_special_about_one_of_its_tasks(change: dict[str, Any], words: str) -> None:
     said = all_of(State(), trial([task(1, **change), task(2), task(3)]))
     assert words in said
+
+
+def test_it_asks_again_once_its_runs_cost_far_more_than_it_said() -> None:
+    def asks(cost: float | None, each: float | None, agreed: float = 0.0) -> str | None:
+        """What it asks after two runs at `cost`, when all 18 were expected at `each`."""
+        state, tasks = State(), [task(number, cost_usd=each) for number in (1, 2, 3)]
+        one = trial(tasks, status="running", agreed_usd=agreed)
+        ran(state, one, 1, WITH, ["passed", "no_answer"], cost=cost)
+        return (trialreport.too_dear(state, one) or (0, None))[1]
+
+    said = "its runs have cost $18.00 so far, and about $9.00 was expected for all of them"
+    assert (asks(9.0, 0.5), asks(8.9, 0.5)) == (said, None)
+    assert asks(9.0, None) is None, "it had said that it does not know"
+    assert asks(None, 0.5) is None, "what a run cost is not known"
+    # The person knew of $10 when they said yes again, so that yes goes as far as $20.
+    assert asks(9.0, 0.5, agreed=10.0) is None and asks(10.0, 0.5, agreed=10.0)
+    # About cents it does not ask, nor says that it would.
+    assert asks(0.49, 0.001) is None and asks(0.5, 0.001)
+    cheap = all_of(State(), trial([task(number, cost_usd=0.001) for number in (1, 2, 3)]))
+    assert "About $0.02 at API prices" in cheap and "twice that" not in cheap
 
 
 def test_what_is_special_about_the_skill() -> None:

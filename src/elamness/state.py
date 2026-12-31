@@ -467,6 +467,10 @@ class TrialView:
     # It waits to leave the person some of their plan; and they said to go on all the same.
     spares_plan: bool = False
     all_plan: bool = False
+    # What its runs had cost when it asked whether to go on, for that was far more than it had
+    # said they would; and how much that was when the person last said yes to it.
+    over_usd: float | None = None
+    agreed_usd: float = 0.0
     runs: list[dict[str, Any]] = field(default_factory=list)
     result: dict[str, Any] | None = None
     item_id: str | None = None
@@ -1316,6 +1320,9 @@ class State:
             trial.all_plan = trial.all_plan or (by_hand and trial.spares_plan)
             trial.status, trial.why, trial.until = "running", None, None
             trial.spares_plan = False
+            if by_hand and trial.over_usd:
+                trial.agreed_usd = trial.over_usd
+            trial.over_usd = None
             trial.started_at = trial.started_at or event.ts
             trial.goes = 0 if by_hand else trial.goes + 1
         elif event.type == ev.TRIAL_RUN_COUNTED:
@@ -1328,6 +1335,7 @@ class State:
             trial.status, trial.why = "paused", data.get("why")
             trial.until = _text_or_none(data.get("until"))
             trial.spares_plan = bool(data.get("spares_plan"))
+            trial.over_usd = data.get("over_usd")
             trial.item_id = data.get("item_id") or trial.item_id
         elif event.type == ev.TRIAL_FINISHED:
             trial.status = data.get("outcome") or "finished"

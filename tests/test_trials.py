@@ -8,6 +8,7 @@ what makes the two sides of a trial differ.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import os
 import shlex
 from collections.abc import AsyncIterator, Callable
@@ -639,6 +640,53 @@ async def test_the_rest_of_the_plan_is_left_to_the_person(
 
     await bench.go(trial)  # the person wants it now all the same
     assert (trial.status, len(trial.runs)) == ("finished", 8)
+
+
+async def test_the_budget_of_the_folder_holds_for_its_runs(
+    make_bench: Callable[..., Bench],
+) -> None:
+    """They work in copies elsewhere, and what they spend counts towards the project's."""
+    bench = make_bench()
+    a_dollar = '!usage {"model": "claude-haiku-4-5", "input_tokens": 1000000, "output_tokens": 0}'
+    await bench.did(f"!keysource ANTHROPIC_API_KEY\n{a_dollar}\n{ASK}")
+    budget = bench.core.sessions.set_budget(bench.repo, 3.5)
+    trial = await bench.begin(go=True)
+    assert (trial.status, trial.until) == ("paused", None)
+    assert "the folder's budget is used up" in bench.said(trial)
+    spent = budget.spent_usd
+    assert 4 <= spent <= 5, "no more than the call that uses it up, and one beside it"
+    assert [item.kind for item in bench.core.state.open_inbox()] == ["trial"]
+
+    await bench.go(trial)  # a yes to going on is none to more money
+    assert (trial.status, budget.spent_usd) == ("paused", spent)
+    assert "raise it with: elam budget set" in bench.said(trial)
+    bench.core.sessions.set_budget(bench.repo, 50)
+    await bench.go(trial)
+    assert (trial.status, (trial.result or {})["word"]) == ("finished", "helped")
+
+
+async def test_a_yes_does_not_cover_runs_that_cost_far_more_than_was_said(
+    make_bench: Callable[..., Bench],
+) -> None:
+    dear = '!finish {"cost_usd": 9}\n' + ASK
+    bench = make_bench(Apart([dear] * 20))
+    await bench.did('!finish {"cost_usd": 1}\n' + ASK)
+    trial = await bench.begin()
+    assert "About $8.00 at API prices" in bench.said(trial)
+    assert "Once the runs have cost twice that, it asks before the next one." in bench.said(trial)
+    asked = []
+    await bench.go(trial)
+    while trial.status == "paused":
+        spent = 9 * len(trial.runs)
+        assert trial.until is None and trial.over_usd == spent
+        why = f"its runs have cost ${spent}.00 so far, and about $8.00 was expected for all of them"
+        assert why in bench.said(trial)
+        asked.append(spent)
+        assert len(asked) < 9
+        await bench.go(trial)  # the person knows by now, and says yes to as much again
+    assert (trial.status, (trial.result or {})["word"]) == ("finished", "helped")
+    assert len(trial.runs) == 8, "each run was made once"
+    assert asked[0] in (18, 27) and all(b >= 2 * a for a, b in itertools.pairwise(asked)), asked
 
 
 async def test_a_run_that_is_stopped_by_hand_says_nothing(make_bench: Callable[..., Bench]) -> None:
