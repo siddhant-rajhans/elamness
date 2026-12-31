@@ -249,6 +249,20 @@ class AcceptAttempt(_Strict):
     attempt: int
 
 
+class CreateTrial(_Strict):
+    cwd: str
+    skill: str  # its folder, or the name of one the agent has
+    sessions: list[str] = Field(default_factory=list, max_length=100)
+    tasks: int | None = None
+    times: int | None = None
+    harness: str | None = None
+    model: str | None = None
+    allow_tools: list[str] = Field(default_factory=list)
+    setup: str | None = None
+    minutes: float | None = None
+    go: bool = False  # start without asking again, once it is known what it takes
+
+
 class CreateLanding(_Strict):
     session_id: str | None = None
     task_id: str | None = None
@@ -389,7 +403,8 @@ async def list_harnesses(request: Request) -> JSONResponse:
 
 async def list_sessions(request: Request) -> JSONResponse:
     """Every session, oldest first. With `newest=N`, the newest N and those still going, each
-    with the rest of its conversation. `total` is how many there are in the log."""
+    with the rest of its conversation, but no runs of trials: those are listed with their trial.
+    `total` is how many of these there are in the log."""
     core = _core(request)
     newest = _newest(request)
     if request.query_params.get("status") == "active":
@@ -398,7 +413,7 @@ async def list_sessions(request: Request) -> JSONResponse:
         sessions = core.state.newest_sessions(newest)
     else:
         sessions = list(core.state.sessions.values())
-    total = len(core.state.sessions)
+    total = len(core.state.sessions if newest is None else core.state.own_sessions())
     return _ok({"sessions": [s.to_dict() for s in sessions], "total": total})
 
 
@@ -519,6 +534,50 @@ async def accept_task(request: Request) -> JSONResponse:
 
 async def cancel_task(request: Request) -> JSONResponse:
     return _ok({"task": _core(request).tasks.cancel(request.path_params["task_id"])})
+
+
+async def list_past_tasks(request: Request) -> JSONResponse:
+    """The past tasks of a folder that a trial could repeat, the most telling first."""
+    cwd = request.query_params.get("cwd")
+    if not cwd:
+        raise ElamError("give cwd, the folder the tasks were in")
+    return _ok(_core(request).trials.candidates(cwd))
+
+
+async def list_trials(request: Request) -> JSONResponse:
+    return _ok({"trials": _core(request).trials.listed()})
+
+
+async def create_trial(request: Request) -> JSONResponse:
+    """Try a skill on past tasks: with it and without it. Its preparation starts at once and
+    costs nothing; no agent runs before the person says so."""
+    core = _core(request)
+    body = await _body(request, CreateTrial)
+    await core.sandbox()  # found off the event loop once, before a check asks for it
+    trial_id = await core.trials.create(**body.model_dump())
+    return _ok({"trial": core.trials.view(trial_id)}, status=201)
+
+
+async def get_trial(request: Request) -> JSONResponse:
+    """One trial with its tasks, each of its runs, and what there is to say of it."""
+    core = _core(request)
+    trial_id = request.path_params["trial_id"]
+    return _ok({"trial": core.trials.view(trial_id), "inbox": core.trials.items(trial_id)})
+
+
+async def start_trial(request: Request) -> JSONResponse:
+    """The person's yes to what a trial takes, or to going on with one that waits."""
+    core = _core(request)
+    trial_id = request.path_params["trial_id"]
+    core.trials.start(trial_id)
+    return _ok({"trial": core.trials.view(trial_id)})
+
+
+async def cancel_trial(request: Request) -> JSONResponse:
+    core = _core(request)
+    trial_id = request.path_params["trial_id"]
+    core.trials.cancel(trial_id)
+    return _ok({"trial": core.trials.view(trial_id)})
 
 
 async def list_landings(request: Request) -> JSONResponse:
@@ -748,6 +807,10 @@ async def resolve_item(request: Request) -> JSONResponse:
             f"a task item is settled through its task: elam task accept {task_id} N, "
             f"or elam task cancel {task_id}"
         )
+    if item is not None and item.kind == "trial":
+        goes_on = core.trials.resolve(item.id, body.decision, body.note)
+        done = {"item_id": item.id, "decision": body.decision, "continued_session_id": None}
+        return _ok({**done, "continued_trial_id": goes_on})
     outcome = core.sessions.resolve_inbox(
         request.path_params["item_id"], body.decision, note=body.note, always=body.always
     )
@@ -969,6 +1032,12 @@ def create_app(core: Core, stop: Callable[[], None] | None = None) -> Starlette:
             Route("/v1/tasks/{task_id}", get_task, methods=["GET"]),
             Route("/v1/tasks/{task_id}/accept", accept_task, methods=["POST"]),
             Route("/v1/tasks/{task_id}/cancel", cancel_task, methods=["POST"]),
+            Route("/v1/past-tasks", list_past_tasks, methods=["GET"]),
+            Route("/v1/trials", list_trials, methods=["GET"]),
+            Route("/v1/trials", create_trial, methods=["POST"]),
+            Route("/v1/trials/{trial_id}", get_trial, methods=["GET"]),
+            Route("/v1/trials/{trial_id}/start", start_trial, methods=["POST"]),
+            Route("/v1/trials/{trial_id}/cancel", cancel_trial, methods=["POST"]),
             Route("/v1/landings", list_landings, methods=["GET"]),
             Route("/v1/landings", create_landing, methods=["POST"]),
             Route("/v1/landings/{landing_id}", get_landing, methods=["GET"]),

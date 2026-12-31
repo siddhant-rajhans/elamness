@@ -16,7 +16,8 @@ import contextlib
 import os
 import re
 import shutil
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -46,15 +47,32 @@ def find(state: State, folder: str) -> list[dict[str, Any]]:
     """The conversations in a folder that can be run again, the most telling first. One that
     was started several times from the same state, as the attempts of a task are, counts once."""
     found: dict[tuple[str, ...], dict[str, Any]] = {}
-    for root in state.own_sessions():
-        if root.id != root.root_id or root.role != "worker" or folder_of(state, root) != folder:
-            continue
+    for root in _asked_in(state, folder):
         with contextlib.suppress(ElamError):
             task = describe(state, root)
             same = (*(task[key] for key in SAME), task["check"]["command"])
             if same not in found or _telling(task) < _telling(found[same]):
                 found[same] = task
     return sorted(found.values(), key=_telling)
+
+
+def others(state: State, folder: str) -> dict[str, int]:
+    """Why the other conversations in a folder cannot be run again, and how many each reason
+    holds for, the most common first."""
+    found: Counter[str] = Counter()
+    for root in _asked_in(state, folder):
+        try:
+            describe(state, root)
+        except ElamError as exc:
+            found[str(exc)] += 1
+    return dict(found.most_common())
+
+
+def _asked_in(state: State, folder: str) -> Iterator[SessionView]:
+    """The first run of each conversation in which the person asked for work in a folder."""
+    for root in state.own_sessions():
+        if root.id == root.root_id and root.role == "worker" and folder_of(state, root) == folder:
+            yield root
 
 
 def _telling(task: Mapping[str, Any]) -> tuple[Any, ...]:

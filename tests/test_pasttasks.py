@@ -182,6 +182,19 @@ async def test_why_a_conversation_cannot_be_run_again(work: Path, repo: Path) ->
             pasttasks.describe(rig.state, dataclasses.replace(root, **change))
 
 
+async def test_why_the_others_in_a_folder_cannot_be_is_counted(work: Path, repo: Path) -> None:
+    rig = Rig(work)
+    await past(rig, repo)
+    for _ in range(2):
+        await past(rig, repo, "no check", check=None)
+    old = rig.state.sessions[await past(rig, repo, "long ago")]
+    old.copies_deleted_at = "2026-12-31T00:00:00Z"
+    found = list(pasttasks.others(rig.state, str(repo)).items())
+    assert [count for _, count in found] == [2, 1]
+    assert "had no check" in found[0][0] and "has deleted its copies" in found[1][0]
+    assert pasttasks.others(rig.state, str(work)) == {}
+
+
 async def test_a_folders_name_becomes_one_that_means_nothing_in_a_rule(
     work: Path, repo: Path
 ) -> None:

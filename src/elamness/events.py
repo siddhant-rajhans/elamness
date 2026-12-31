@@ -87,6 +87,17 @@ TRIAL_STARTED = "trial.started"
 TRIAL_RUN_COUNTED = "trial.run_counted"
 TRIAL_PAUSED = "trial.paused"
 TRIAL_FINISHED = "trial.finished"
+TRIAL_TYPES = frozenset(
+    {
+        TRIAL_CREATED,
+        TRIAL_TASK_TRIED,
+        TRIAL_PREPARED,
+        TRIAL_STARTED,
+        TRIAL_RUN_COUNTED,
+        TRIAL_PAUSED,
+        TRIAL_FINISHED,
+    }
+)
 
 # A landing: work a person accepted, put onto a branch of their own repository as a commit,
 # because that person asked for it. Its session id is the conversation's first session, its
@@ -136,13 +147,7 @@ ALL_TYPES = frozenset(
         TASK_ATTEMPT_STARTED,
         TASK_SETTLED,
         TASK_CLOSED,
-        TRIAL_CREATED,
-        TRIAL_TASK_TRIED,
-        TRIAL_PREPARED,
-        TRIAL_STARTED,
-        TRIAL_RUN_COUNTED,
-        TRIAL_PAUSED,
-        TRIAL_FINISHED,
+        *TRIAL_TYPES,
         LANDING_REQUESTED,
         LANDING_STARTED,
         LANDING_PREPARED,

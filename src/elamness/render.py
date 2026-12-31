@@ -272,6 +272,8 @@ def event_line(event: dict[str, Any]) -> str | None:
         return check_finished_line(data)
     if kind == ev.SESSION_CREATED:
         line = f"session {event.get('session_id')}  {data.get('harness')}  in {data.get('cwd')}"
+        if data.get("trial_id"):
+            line += f"  for trial {data['trial_id']}: {trial_run_words(data.get('trial') or {})}"
         if data.get("parent_id"):
             why = REASON_WORDS.get(str(data.get("reason")))
             if why and data.get("sent_back_by") in ("judge", "check"):
@@ -353,6 +355,8 @@ def event_line(event: dict[str, Any]) -> str | None:
         ev.LANDING_FINISHED,
     ):
         return landing_event_line(kind, data)
+    if kind in ev.TRIAL_TYPES:
+        return f"trial {data.get('trial_id')}  {trial_event_words(event)}"
     if kind == ev.WORKSPACE_CREATED:
         return f"workspace {event.get('workspace_id')}  {data.get('name')}  on {data.get('branch')}"
     if kind == ev.WORKSPACE_REMOVED:
@@ -379,6 +383,101 @@ def task_event_line(event: dict[str, Any]) -> str:
     if data.get("outcome") == "accepted":
         return f"{name}  closed: attempt {data.get('attempt')} accepted"
     return f"{name}  closed: {data.get('outcome')}"
+
+
+TRIAL_STATUS_WORDS = {
+    "preparing": "getting ready",
+    "ready": "waits for your yes",
+    "running": "running",
+    "paused": "waits",
+    "cancelled": "stopped",
+    "impossible": "could not be tried",
+    "helped": "helped",
+    "hurt": "hurt",
+    "no_difference": "no difference",
+}
+TRIAL_OUTCOME_WORDS = {"passed": "passed", "failed": "failed", "no_answer": "no answer"}
+
+
+def trial_status(trial: dict[str, Any]) -> str:
+    """Where a trial stands, or what it showed."""
+    word = (trial.get("result") or {}).get("word") or trial.get("status")
+    return TRIAL_STATUS_WORDS.get(str(word), str(word))
+
+
+def trial_run_words(run: dict[str, Any]) -> str:
+    """Which run of a trial it is: "task 2 with the skill, run 1"."""
+    return f"task {run.get('task')} {run.get('side')} the skill, run {run.get('number')}"
+
+
+def trial_event_words(event: dict[str, Any]) -> str:
+    """What one of a trial's own events says, without naming the trial."""
+    kind, data = event.get("type"), event.get("data") or {}
+    why = short(data["why"], 400) if data.get("why") else ""
+    if kind == ev.TRIAL_CREATED:
+        name = (data.get("skill") or {}).get("name")
+        return (
+            f"skill {name}: looking for {plural(data.get('wanted'), 'past task')} in "
+            f"{data.get('folder')} whose check can tell a good run from a bad one"
+        )
+    if kind == ev.TRIAL_TASK_TRIED:
+        said = "can be used" if data.get("fits") else "cannot be used"
+        return f"task {data.get('task')} {said}{f': {why}' if why else ''}"
+    if kind == ev.TRIAL_PREPARED:
+        return f"ready: {plural(data.get('times'), 'run')} of each task on each side"
+    if kind == ev.TRIAL_STARTED:
+        return "started" if event.get("actor") == "user" else "goes on"
+    if kind == ev.TRIAL_RUN_COUNTED:
+        outcome = TRIAL_OUTCOME_WORDS.get(str(data.get("outcome")), data.get("outcome"))
+        return f"{trial_run_words(data)}: {outcome}{f': {why}' if why else ''}"
+    if kind == ev.TRIAL_PAUSED:
+        until = local_clock(data.get("until"))
+        return f"waits: {why}{f'; goes on by itself at {until}' if until else ''}"
+    word = (data.get("result") or {}).get("word") or data.get("outcome")
+    said = TRIAL_STATUS_WORDS.get(str(word), str(word))
+    return f"ended: {said}{f': {why}' if why else ''}"
+
+
+TRIAL_RUN_HEADERS = ["TASK", "SKILL", "RUN", "RESULT", "TIME", "COST", "REFUSED", "SESSION"]
+
+
+def trial_run_cells(run: dict[str, Any]) -> list[str]:
+    """One run of a trial."""
+    outcome = TRIAL_OUTCOME_WORDS.get(str(run.get("outcome"))) or str(run.get("status"))
+    cost = "-" if run.get("cost_usd") is None else f"${run['cost_usd']:.4f}"
+    return [
+        str(run.get("task")),
+        str(run.get("side")),
+        str(run.get("number")),
+        outcome + (f": {short(run['why'], 60)}" if run.get("why") else ""),
+        "-" if run.get("seconds") is None else duration(run["seconds"], 1),
+        cost if cost == "-" or run.get("cost_reported") else f"{cost} est.",
+        str(run.get("denials") or 0),
+        str(run.get("session_id")),
+    ]
+
+
+def trial_lines(trial: dict[str, Any]) -> list[str]:
+    """A trial as a person reads it: what there is to say, what it is about, and its runs."""
+    lines = [str(trial.get("title")), *(f"  {line}" for line in trial.get("lines") or [])]
+    skill = trial.get("skill") or {}
+    fields = [
+        ("trial", f"{trial.get('id')}  ({trial_status(trial)})"),
+        ("skill", f"{skill.get('source')}{'  (installed)' if trial.get('installed') else ''}"),
+        ("folder", trial.get("folder")),
+        ("agent", who(trial)),
+        ("rules", ", ".join(trial.get("allow_tools") or [])),
+        ("setup", trial.get("setup")),
+    ]
+    lines += ["", *(f"{name + ':':10}{value}" for name, value in fields if value)]
+    if trial.get("runs"):
+        # Side by side, task by task: in the order they ran, `elam log` has them.
+        def place(run: dict[str, Any]) -> tuple[int, bool, int]:
+            return run["task"], run["side"] != "with", run["number"]
+
+        runs = sorted(trial["runs"], key=place)
+        lines += ["", table(TRIAL_RUN_HEADERS, [trial_run_cells(run) for run in runs])]
+    return lines
 
 
 def who(setup: dict[str, Any]) -> str:

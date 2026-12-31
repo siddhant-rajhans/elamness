@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from . import __version__, budgets, checking, render, sandbox, system
+from . import events as ev
 from .agents.env import GRANTS, child_env
 from .config import DEFAULT_PORT, Paths, default_home
 from .core import in_use
@@ -204,6 +205,8 @@ def _resolve(client: Client, kind: str, ref: str) -> str:
         ids = [plan["id"] for plan in client.request("GET", "/v1/plans")["plans"]]
     elif kind == "task":
         ids = [task["id"] for task in client.request("GET", "/v1/tasks")["tasks"]]
+    elif kind == "trial":
+        ids = [trial["id"] for trial in client.request("GET", "/v1/trials")["trials"]]
     elif kind == "landing":
         ids = [found["id"] for found in client.request("GET", "/v1/landings")["landings"]]
     elif kind == "workspace":
@@ -469,6 +472,9 @@ def _next_steps(item: dict[str, Any]) -> list[str]:
     if item.get("kind") == "task":
         data = item.get("data") or {}
         return _task_steps(str(data.get("task_id")), data.get("attempts") or [])
+    if item.get("kind") == "trial":
+        data = item.get("data") or {}
+        return _trial_steps(str(data.get("trial_id")), str(data.get("status")), item["id"])
     if item.get("kind") == "plan":
         steps = [f"elam send-back {item['id']} WHAT TO CHANGE", f"elam deny {item['id']}"]
         if (item.get("data") or {}).get("can_start", True):
@@ -515,6 +521,24 @@ def _task_steps(task_id: str, rows: list[dict[str, Any]]) -> list[str]:
         steps.append(f"elam task accept {task_id} N   (N is one of: {', '.join(ready)})")
     steps.append(f"elam task cancel {task_id}   (choose none)")
     return steps
+
+
+def _trial_steps(trial_id: str, status: str, item_id: str | None = None) -> list[str]:
+    """What a person can do about a trial, by where it stands."""
+    if status == "ready":
+        return [
+            f"elam trial start {trial_id}",
+            f"elam trial cancel {trial_id}   (nothing has been spent)",
+        ]
+    if status == "paused":
+        return [
+            f"elam trial start {trial_id}   (goes on now)",
+            f"elam trial cancel {trial_id}   (ends it with no verdict)",
+        ]
+    if status in ("preparing", "running"):
+        return [f"elam trial cancel {trial_id}   (ends it with no verdict)"]
+    steps = [f"elam trial show {trial_id}   (each of its runs)"]
+    return [*steps, f"elam dismiss {item_id}"] if item_id else []
 
 
 def _harness_table(harnesses: list[dict[str, Any]]) -> str:
@@ -915,6 +939,8 @@ def cmd_ls(args: argparse.Namespace) -> int:
         sessions = sessions[:20]
     if _emit(args, sessions):
         return 0
+    tried = sum(1 for session in sessions if session.get("trial_id"))
+    sessions = [session for session in sessions if not session.get("trial_id")]
     if not sessions:
         print("no sessions yet; start one with: elam run <harness> <prompt>")
         return 0
@@ -930,7 +956,16 @@ def cmd_ls(args: argparse.Namespace) -> int:
         for s in sessions
     ]
     print(render.table(["SESSION", "STATUS", "HARNESS", "MODEL", "AGE", "PROMPT"], rows))
+    if tried:
+        print(f"and {plural(tried, 'run')} of trials, listed with each: elam trial ls")
     return 0
+
+
+def _trial_run(session: dict[str, Any]) -> str | None:
+    """Which run of which trial a session is: "trl_1, task 2 with the skill, run 1"."""
+    if not session.get("trial_id"):
+        return None
+    return f"{session['trial_id']}, {render.trial_run_words(session.get('trial') or {})}"
 
 
 def cmd_show(args: argparse.Namespace) -> int:
@@ -956,6 +991,7 @@ def cmd_show(args: argparse.Namespace) -> int:
         ("reads", session.get("judges")),
         ("role", session.get("role") if session.get("role") != "worker" else None),
         ("plan", session.get("plan_id")),
+        ("trial", _trial_run(session)),
         ("directory", session["cwd"]),
         ("continues", session.get("parent_id")),
         ("why", render.REASON_WORDS.get(session.get("reason") or "")),
@@ -1071,11 +1107,16 @@ def cmd_inbox(args: argparse.Namespace) -> int:
     if not items:
         print("nothing needs you")
         return 0
+
+    def of(item: dict[str, Any]) -> str:
+        data = item.get("data") or {}
+        return item.get("session_id") or data.get("task_id") or data.get("trial_id") or "-"
+
     rows = [
         [
             item["id"],
             item["kind"],
-            item.get("session_id") or (item.get("data") or {}).get("task_id") or "-",
+            of(item),
             item["status"] if item["status"] == "open" else str(item["decision"]),
             render.age(item["opened_at"]),
             render.short(item["title"], 70),
@@ -1120,9 +1161,12 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     body: dict[str, Any] = {"decision": args.decision, "note": args.note}
     if getattr(args, "always", False):
         body["always"] = True
+    seen = _last_seq(client)
     outcome = client.request("POST", f"/v1/inbox/{item_id}/resolve", body=body)
     if args.decision == "approve" and not args.json:
         _say_task_stays_open(client, item_id)
+    if outcome.get("continued_trial_id") and not args.detach:
+        return _follow_trial(client, outcome["continued_trial_id"], args, seen)
     continued = outcome.get("continued_session_id")
     if not args.json and outcome.get("plan_id") and args.decision != "approve":
         print(f"{item_id}: {args.decision}; the plan is settled and no worker started")
@@ -1520,6 +1564,148 @@ def cmd_task_show(args: argparse.Namespace) -> int:
         print()
         for step in _task_steps(task["id"], task.get("attempts") or []):
             print(f"  {step}")
+    return 0
+
+
+def cmd_trial_run(args: argparse.Namespace) -> int:
+    client = _client(args)
+    given = Path(args.skill).expanduser()
+    harness, _, model = (args.agent or "").partition(":")
+    body = {
+        "cwd": str(Path(args.cwd or ".").resolve()),
+        # A folder is named from where the person is; anything else is an installed skill.
+        "skill": str(given.resolve()) if given.exists() else args.skill,
+        "sessions": [_resolve(client, "session", ref) for ref in args.sessions],
+        "tasks": args.tasks,
+        "times": args.times,
+        "harness": harness or None,
+        "model": model or None,
+        "allow_tools": args.allow,
+        "setup": args.setup,
+        "minutes": args.minutes,
+        "go": args.yes,
+    }
+    trial = client.request("POST", "/v1/trials", body=body)["trial"]
+    if args.detach:
+        if not _emit(args, trial):
+            print(trial["id"])
+        return 0
+    return _follow_trial(client, trial["id"], args, int(trial["created_seq"]) - 1)
+
+
+def _follow_trial(client: Client, trial_id: str, args: argparse.Namespace, after: int) -> int:
+    """Print how a trial goes, from the place in the log it was made or started at, until it
+    needs the person or is over, and then how it stands. Exits 0 when it is ready to start or
+    has a verdict."""
+    for event in client.events(after=after):
+        kind, data = event["type"], event.get("data") or {}
+        if data.get("trial_id") != trial_id or kind not in ev.TRIAL_TYPES:
+            continue
+        if not args.json:
+            print(render.trial_event_words(event), flush=True)
+        waits = kind == ev.TRIAL_PREPARED and data.get("item_id")
+        if waits or kind in (ev.TRIAL_PAUSED, ev.TRIAL_FINISHED):
+            break
+    detail = client.request("GET", f"/v1/trials/{trial_id}")
+    if not _emit(args, detail):
+        print()
+        _print_trial(detail)
+    return 0 if detail["trial"]["status"] in ("ready", "finished") else 1
+
+
+def _last_seq(client: Client) -> int:
+    """The newest place in the log, taken before asking for what is then followed."""
+    return int(client.request("GET", "/v1/health")["last_seq"])
+
+
+def _print_trial(detail: dict[str, Any]) -> None:
+    trial = detail["trial"]
+    for line in render.trial_lines(trial):
+        print(line)
+    waiting = [item["id"] for item in detail["inbox"] if item["status"] == "open"]
+    if trial["status"] in ("preparing", "ready", "running", "paused"):
+        steps = _trial_steps(trial["id"], trial["status"])
+    else:
+        steps = [f"elam dismiss {item_id}" for item_id in waiting]
+    if steps:
+        print()
+        for step in steps:
+            print(f"  {step}")
+
+
+def cmd_trial_ls(args: argparse.Namespace) -> int:
+    trials = _client(args).request("GET", "/v1/trials")["trials"]
+    if _emit(args, trials):
+        return 0
+    if not trials:
+        print("no trials; start one with: elam trial run SKILL")
+        return 0
+    rows = [
+        [
+            trial["id"],
+            str(trial["skill"].get("name")),
+            render.trial_status(trial),
+            f"{trial['counted']} of {trial['planned']}" if trial["planned"] else "-",
+            render.age(trial["created_at"]),
+            trial["folder"],
+        ]
+        for trial in trials
+    ]
+    print(render.table(["TRIAL", "SKILL", "RESULT", "RUNS", "AGE", "FOLDER"], rows))
+    return 0
+
+
+def cmd_trial_show(args: argparse.Namespace) -> int:
+    client = _client(args)
+    detail = client.request("GET", f"/v1/trials/{_resolve(client, 'trial', args.trial)}")
+    if not _emit(args, detail):
+        _print_trial(detail)
+    return 0
+
+
+def cmd_trial_start(args: argparse.Namespace) -> int:
+    client = _client(args)
+    trial_id = _resolve(client, "trial", args.trial)
+    seen = _last_seq(client)
+    trial = client.request("POST", f"/v1/trials/{trial_id}/start")["trial"]
+    if not args.detach:
+        return _follow_trial(client, trial_id, args, seen)
+    if not _emit(args, trial):
+        print(f"{trial_id}: started")
+    return 0
+
+
+def cmd_trial_cancel(args: argparse.Namespace) -> int:
+    client = _client(args)
+    trial_id = _resolve(client, "trial", args.trial)
+    client.request("POST", f"/v1/trials/{trial_id}/cancel")
+    detail = client.request("GET", f"/v1/trials/{trial_id}")
+    if not _emit(args, detail):
+        _print_trial(detail)
+    return 0
+
+
+def cmd_trial_tasks(args: argparse.Namespace) -> int:
+    params = {"cwd": str(Path(args.cwd or ".").resolve())}
+    found = _client(args).request("GET", "/v1/past-tasks", params=params)
+    if _emit(args, found):
+        return 0
+    if found["tasks"]:
+        rows = [
+            [
+                task["session_id"],
+                plural(task["tries"], "try", "tries") if task["solved"] else "never passed",
+                render.age(task["created_at"]),
+                render.short(task["check"], 40),
+                render.short(task["prompt"], 60),
+            ]
+            for task in found["tasks"]
+        ]
+        print(render.table(["SESSION", "SOLVED IN", "AGE", "CHECK", "PROMPT"], rows))
+    else:
+        print(f"no past task in {found['folder']} can be run again")
+    for why, count in found["others"].items():
+        print(f"{plural(count, 'other conversation')} cannot be: {why}")
     return 0
 
 
@@ -2073,6 +2259,93 @@ def build_parser() -> argparse.ArgumentParser:
     task_cancel.set_defaults(handler=cmd_task_cancel)
     task_cancel.add_argument("task", help=TASK_HELP)
 
+    trials = commands.add_parser(
+        "trial",
+        **_NO_COLOR,
+        help="See whether a skill helps, on past tasks of yours.",
+        description="See whether a skill helps: past tasks of a folder run again, with the "
+        "skill and without it, each in a fresh copy of the folder as it was then, and each "
+        "task's own check says which runs pass.",
+    )
+    trials.set_defaults(handler=lambda _args: trials.print_help() or 2)
+    trial_commands = trials.add_subparsers(metavar="ACTION")
+    trial_run = _action(
+        trial_commands,
+        "run",
+        "Find past tasks that fit and say what the trial would take. No agent runs before "
+        "elam trial start, or --yes.",
+    )
+    trial_run.set_defaults(handler=cmd_trial_run)
+    trial_run.add_argument(
+        "skill", help="the skill's folder, or the name of one the project or your agent has"
+    )
+    trial_run.add_argument(
+        "-C",
+        "--cwd",
+        help="the folder the past tasks were in, under an allowed root (default: here)",
+    )
+    trial_run.add_argument(
+        "--from",
+        dest="sessions",
+        action="append",
+        default=[],
+        metavar="SESSION",
+        help="use this past task, by any session of it; repeatable (default: those that say "
+        "most, see elam trial tasks)",
+    )
+    trial_run.add_argument(
+        "--tasks", type=int, metavar="N", help="how many past tasks to use (default: 3)"
+    )
+    trial_run.add_argument(
+        "--times",
+        type=int,
+        metavar="N",
+        help="how often each runs with the skill, and as often without it (default: 3, and "
+        "more where fewer could show nothing)",
+    )
+    trial_run.add_argument(
+        "--agent",
+        metavar="HARNESS[:MODEL]",
+        help="the agent that does them (default: the one that did the newest of them)",
+    )
+    trial_run.add_argument(
+        "--setup",
+        metavar="CMD",
+        help="a command that gets a fresh copy ready, such as one that installs packages",
+    )
+    trial_run.add_argument(
+        "--minutes",
+        type=float,
+        metavar="N",
+        help="how long one run may take (default: three times what the past one took, and 15 at "
+        "least)",
+    )
+    trial_run.add_argument(
+        "-y", "--yes", action="store_true", help="start without asking, once it is ready"
+    )
+    _session_options(trial_run)
+    trial_ls = _action(trial_commands, "ls", "List trials, newest first.")
+    trial_ls.set_defaults(handler=cmd_trial_ls)
+    trial_show = _action(trial_commands, "show", "Show a trial: what it says, and each run.")
+    trial_show.set_defaults(handler=cmd_trial_show)
+    trial_show.add_argument("trial", help=TRIAL_HELP)
+    trial_start = _action(
+        trial_commands, "start", "Start a trial that is ready, or go on with one that waits."
+    )
+    trial_start.set_defaults(handler=cmd_trial_start)
+    trial_start.add_argument("trial", help=TRIAL_HELP)
+    trial_start.add_argument("-d", "--detach", action="store_true", help="do not follow it")
+    trial_cancel = _action(trial_commands, "cancel", "Stop a trial where it is: no verdict.")
+    trial_cancel.set_defaults(handler=cmd_trial_cancel)
+    trial_cancel.add_argument("trial", help=TRIAL_HELP)
+    trial_tasks = _action(
+        trial_commands,
+        "tasks",
+        "List the past tasks of a folder that a trial could use, those that say most first.",
+    )
+    trial_tasks.set_defaults(handler=cmd_trial_tasks)
+    trial_tasks.add_argument("-C", "--cwd", help="the folder (default: here)")
+
     plans = commands.add_parser(
         "plan",
         **_NO_COLOR,
@@ -2216,6 +2489,7 @@ def build_parser() -> argparse.ArgumentParser:
 SESSION_HELP = "the session's id, or a unique start of it"
 ITEM_HELP = "the inbox item's id, or a unique start of it"
 TASK_HELP = "the task's id, or a unique start of it"
+TRIAL_HELP = "the trial's id, or a unique start of it"
 # From Python 3.14 argparse colours its help with escape sequences, which the text
 # only streams would show as text. Every parser here is made with colour off.
 _NO_COLOR: dict[str, Any] = {"color": False} if sys.version_info >= (3, 14) else {}

@@ -167,9 +167,22 @@ class TrialManager:
 
     # ------------------------------------------------------------- the person
 
-    def candidates(self, folder: Path | str) -> list[dict[str, Any]]:
-        """The past tasks of a folder that a trial could use, in the order it would try them."""
-        return pasttasks.find(self._state, str(self._sessions.folder_of(folder)[0]))
+    def candidates(self, cwd: Path | str) -> dict[str, Any]:
+        """The past tasks of a folder that a trial could use, in the order it would try them,
+        and why its other conversations cannot be."""
+        folder = str(self._sessions.folder_of(self._sessions.check_cwd(cwd))[0])
+        shown = ("session_id", "prompt", "harness", "model", "inside", "tries", "helped", "seconds")
+        rows = [
+            {
+                **{key: task[key] for key in shown},
+                "check": task["check"]["command"],
+                "solved": task["solved"] is not None,
+                "created_at": task["created_at"],
+            }
+            for task in pasttasks.find(self._state, folder)
+        ]
+        others = pasttasks.others(self._state, folder)
+        return {"folder": folder, "tasks": rows, "others": others}
 
     async def create(
         self,
@@ -262,8 +275,9 @@ class TrialManager:
         self._close_items(trial, "dismiss", "user")
         self._end(trial, CANCELLED, actor="user")
 
-    def resolve(self, item_id: str, decision: str, note: str | None = None) -> None:
-        """What the person said to a trial's item in the inbox."""
+    def resolve(self, item_id: str, decision: str, note: str | None = None) -> str | None:
+        """What the person said to a trial's item in the inbox. Returns the trial when it goes
+        on by that; an item that only says how one ended is closed, whatever is said to it."""
         item = self._state.inbox.get(item_id)
         if item is None or item.kind != ITEM_KIND:
             raise NotFound(f"no such trial item: {item_id}")
@@ -276,8 +290,10 @@ class TrialManager:
             self._close_item(item.id, decision, "user", note)
         elif decision == "approve":
             self.start(trial.id)
+            return trial.id
         else:
             self.cancel(trial.id)
+        return None
 
     def _open(self, trial_id: str) -> TrialView:
         trial = self._state.trials.get(trial_id)
@@ -700,6 +716,7 @@ class TrialManager:
                 session_id=session.id,
                 data={
                     "trial_id": trial.id,
+                    **{key: run[key] for key in ("task", "side", "number")},
                     "outcome": answer.outcome,
                     "why": answer.why,
                     "opened": opened,
@@ -895,6 +912,14 @@ class TrialManager:
 
     # ------------------------------------------------------------------- read
 
+    def items(self, trial_id: str) -> list[dict[str, Any]]:
+        """Its items in the inbox, oldest first."""
+        return [
+            item.to_dict()
+            for item in self._state.inbox.values()
+            if item.kind == ITEM_KIND and item.data.get("trial_id") == trial_id
+        ]
+
     def view(self, trial_id: str) -> dict[str, Any]:
         """A trial with each of its runs as it stands, and what there is to say of it."""
         trial = self._state.trials.get(trial_id)
@@ -955,7 +980,7 @@ def answer_of(state: State, session: SessionView) -> Answer | None:
         return Answer(NO_ANSWER, "the check of one of its runs was stopped by hand")
     if result == checking.ERROR:
         return Answer(NO_ANSWER, f"a check could not run: {checks[-1].get('why') or 'no reason'}")
-    return Answer(FAILED, CHECK_SAID.get(str(result), "its check failed"))
+    return Answer(FAILED, CHECK_SAID.get(str(result)))  # with no more said, it just failed
 
 
 CHECK_SAID = {

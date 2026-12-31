@@ -596,7 +596,7 @@ async def test_a_run_that_takes_far_too_long_has_failed(
     monkeypatch.setattr(trials, "RUN_MINUTES", 0.02)
     bench = make_bench(Apart(["!sleep 60"]))
     await bench.did()
-    [task] = bench.core.trials.candidates(bench.repo)
+    [task] = bench.core.trials.candidates(bench.repo)["tasks"]
     assert task["seconds"] < 1, "or the limit would be longer than this test waits"
     trial = await bench.begin(go=True)
     assert trial.status == "finished"
