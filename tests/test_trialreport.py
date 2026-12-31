@@ -164,6 +164,25 @@ def test_why_a_skill_could_not_be_tried() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "status", ["ready", "running", "paused", "cancelled", "finished", "impossible"]
+)
+def test_beside_a_picture_of_its_runs_it_does_not_say_again_what_that_shows(status: str) -> None:
+    tasks = [task(1), task(2, fits=False, why="it cannot tell"), task(3)]
+    state, one = State(), trial(tasks, wanted=3, why="why it is so")
+    if status not in ("ready", "impossible"):
+        ran(state, one, 1, WITH, [PASSED])
+        ran(state, one, 3, WITHOUT, [FAILED])
+    if status == "finished":
+        finished(state, one)
+    one.status = status
+    lines = trialreport.told(state, one)[1]
+    shown = [line for line in lines if "do thing" in line or "passed with it" in line]
+    assert shown
+    notes = trialreport.summary(state, one)["notes"]
+    assert notes == [line for line in lines if line not in shown]
+
+
 # ------------------------------------------------------------------- how it went
 
 
@@ -182,6 +201,19 @@ def test_a_verdict_with_all_that_belongs_to_it() -> None:
         "A run took 1m 30s with it and 2m 00s without it, on average.",
         "A run cost $0.4000 with it and $0.5500 without it at API prices, on average, as reported "
         "by the agent.",
+    ]
+
+
+def test_which_tests_a_check_got_is_said_before_it_runs_and_not_beside_its_results() -> None:
+    why = "checked with tests/new.py from the work that passed"
+    state, one = State(), trial([task(1, why=why, tests=["tests/new.py"]), task(2, why="rare")])
+    assert f"task 1: do thing 1 ({why})" in all_of(state, one)
+    for number in (1, 2):
+        ran(state, one, number, WITH, [PASSED])
+    one.status = "running"
+    assert all_of(state, one).split("\n")[2:] == [
+        "task 1: do thing 1: 1 of 1 with it",
+        "task 2: do thing 2 (rare): 1 of 1 with it",
     ]
 
 

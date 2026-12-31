@@ -127,27 +127,30 @@ def summary(state: State, trial: TrialView) -> dict[str, Any]:
         "estimate": estimate(trial),
         "title": title,
         "lines": lines,
+        "notes": told(state, trial, beside_runs=True)[1],
     }
 
 
 # ---------------------------------------------------------------- in words
 
 
-def told(state: State, trial: TrialView) -> tuple[str, list[str]]:
-    """A trial in one line, and what a person should know of it."""
+def told(state: State, trial: TrialView, *, beside_runs: bool = False) -> tuple[str, list[str]]:
+    """A trial in one line, and what a person should know of it. Beside a picture of its tasks
+    and their runs, what that shows is left out."""
     name = str(trial.skill.get("name") or "?")
     if trial.status == PREPARING:
         looked = sum(task["fits"] is not None for task in trial.tasks)
         said = f"{plural(looked, 'past task')} looked at, {len(trial.fitting())} of "
         return f"getting a trial of the skill {name} ready", [f"{said}{trial.wanted} found"]
     if trial.status == IMPOSSIBLE:
-        each = _unfit(trial) if len(trial.tasks) > 1 else []
+        each = _unfit(trial) if len(trial.tasks) > 1 and not beside_runs else []
         return f"the skill {name} could not be tried", [str(trial.why or ""), *each]
+    each_task = [] if beside_runs else _each_task(trial)
     if trial.status == READY:
         many = f"{plural(planned(trial), 'run')} of {plural(len(trial.fitting()), 'past task')}"
         more = [str(trial.why)] if trial.why else []
-        lines = [*more, *_what_it_takes(trial), *_each_task(trial)]
-        if len(trial.fitting()) < trial.wanted:
+        lines = [*more, *_what_it_takes(trial), *each_task]
+        if len(trial.fitting()) < trial.wanted and not beside_runs:
             lines += [f"Not used, {line}" for line in _unfit(trial)]
         return f"try the skill {name}: {many}", lines
 
@@ -158,7 +161,8 @@ def told(state: State, trial: TrialView) -> tuple[str, list[str]]:
         f"{lacks['passed']} of {lacks['runs']} without it"
     )
     done = f"{has['runs'] + lacks['runs']} of {plural(planned(trial), 'run')}"
-    so_far = [*([counts] if has["runs"] or lacks["runs"] else []), *_each_task(trial)]
+    counted = (has["runs"] or lacks["runs"]) and not beside_runs
+    so_far = [*([counts] if counted else []), *each_task]
     if trial.status == RUNNING:
         return f"trying the skill {name}: {done} done", so_far
     if trial.status == PAUSED:
@@ -175,7 +179,7 @@ def told(state: State, trial: TrialView) -> tuple[str, list[str]]:
     lines = [_luck(trial, sides)]
     if (trial.result or {}).get("early"):
         lines.append(f"It stopped after {done}, for the rest could not change that.")
-    lines += [*_each_task(trial), *_beside_passing(trial, sides)]
+    lines += [*each_task, *_beside_passing(trial, sides)]
     return f"the skill {name} {head}: {counts}", lines
 
 
@@ -196,12 +200,13 @@ def _luck(trial: TrialView, sides: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 def _each_task(trial: TrialView) -> list[str]:
-    """Each task with what is special about it, and how it went so far."""
+    """Each task with what is special about it, and how it went so far. Which tests its check
+    got is said before it runs, and not again beside every result."""
     lines = []
     for task in trial.fitting():
         said = {side: passes(trial, task["number"], side) for side in SIDES}
         went = ", ".join(f"{ok} of {runs} {side} it" for side, (ok, runs) in said.items() if runs)
-        note = f" ({task['why']})" if task.get("why") else ""
+        note = f" ({task['why']})" if task.get("why") and not (went and task.get("tests")) else ""
         lines.append(f"{_asked(task)}{note}" + (f": {went}" if went else ""))
     return lines
 

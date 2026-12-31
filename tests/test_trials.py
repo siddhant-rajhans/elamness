@@ -290,7 +290,7 @@ async def test_the_tests_that_the_work_came_with_make_such_a_task_useful(
     trial = await bench.begin(go=True)
     [task] = trial.fitting()
     assert task["tests"] == ["tests/new.sh"]
-    assert task["why"] == "with the tests its work came with then: tests/new.sh"
+    assert task["why"] == "checked with tests/new.sh from the work that passed"
     assert (trial.status, (trial.result or {})["word"]) == ("finished", "helped")
     assert bench.outcomes(trial, "without") == ["failed"] * 4, "its own test would have passed"
     run = bench.core.state.sessions[trial.runs[0]["session_id"]]
@@ -387,6 +387,42 @@ async def test_what_is_refused_before_anything_is_done(
     with pytest.raises(NotFound):
         core.trials.start("trl_nope")
     assert not core.state.trials and not list(core.paths.trials.iterdir())
+
+
+def test_a_bare_name_means_an_installed_skill_before_a_folder_called_that(tmp_path: Path) -> None:
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    for name in ("tidy", "docs"):
+        (repo / name).mkdir(parents=True)
+    installed = skill(home)
+    places = SkillPlaces(".claude/skills", (home,))
+
+    def found(given: str) -> Path:
+        return trials._read_skill(given, repo, repo, places).source
+
+    assert found("tidy") == installed.resolve()
+    nearer = skill(repo / ".claude" / "skills")
+    assert found("tidy") == nearer.resolve()
+    with pytest.raises(ElamError, match="no SKILL.md"):
+        found("docs")
+    with pytest.raises(ElamError, match="there is no skill named other: looked in "):
+        found("other")
+    # The folder is meant when it is a skill itself, or is given as a path.
+    own = skill(repo)
+    assert found("tidy") == own.resolve()
+    assert found(str(home / "tidy")) == installed.resolve()
+
+
+async def test_the_trials_at_work_are_those_that_go_on_without_anyone(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench()
+    await bench.did()
+    manager = bench.core.trials
+    trial_id = await manager.create(cwd=bench.repo, skill=bench.skill())
+    assert [one["id"] for one in manager.listed(at_work=True)] == [trial_id]
+    await bench.rest(bench.core.state.trials[trial_id])
+    assert manager.listed(at_work=True) == []
+    assert [one["status"] for one in manager.listed()] == ["ready"]
 
 
 async def test_an_agent_that_may_change_nothing_is_not_tried(
@@ -596,7 +632,7 @@ async def test_a_run_that_takes_far_too_long_has_failed(
     monkeypatch.setattr(trials, "RUN_MINUTES", 0.02)
     bench = make_bench(Apart(["!sleep 60"]))
     await bench.did()
-    [task] = bench.core.trials.candidates(bench.repo)["tasks"]
+    [task] = (await bench.core.trials.candidates(bench.repo))["tasks"]
     assert task["seconds"] < 1, "or the limit would be longer than this test waits"
     trial = await bench.begin(go=True)
     assert trial.status == "finished"

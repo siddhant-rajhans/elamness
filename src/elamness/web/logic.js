@@ -264,6 +264,13 @@ export function inboxActions(item) {
     // the person stops it, or lets it go on and is asked again after another quiet spell.
     return [resolve("deny", "Stop the run"), resolve("dismiss", "Keep waiting")];
   }
+  if (kind === "trial") {
+    // A trial of a skill: the yes to what it takes, or to going on. Once it is over there is
+    // nothing left to say to it.
+    const said = { start: "approve", cancel: "dismiss" };
+    const waits = trialActions(data).map((action) => resolve(said[action.verb], action.label));
+    return waits.length ? waits : [resolve("dismiss", "Dismiss")];
+  }
   if (kind === "failed" && data.retry) {
     // Its provider stopped it: retrying carries on its own conversation.
     return [resolve("approve", "Retry now"), resolve("dismiss", "Dismiss")];
@@ -279,13 +286,17 @@ const DONE = {
   "Approve for this folder": "Approved for this folder",
   Deny: "Denied",
   Dismiss: "Dismissed",
+  "Drop it": "Dropped it",
+  "Go on": "Goes on",
   "Keep waiting": "Left it running",
   Resume: "Resumed",
   "Retry now": "Retried",
   "Send back": "Sent back",
   "Send back with the judge's notes": "Sent back with the judge's notes",
+  "Start the trial": "Started the trial",
   "Start the worker": "Started the worker",
   "Stop the run": "Stopped the run",
+  "Stop the trial": "Stopped the trial",
 };
 
 /** What the button of a decision did, once the daemon took it. */
@@ -419,6 +430,7 @@ export function kindWord(item) {
     landing: "Landing",
     quiet: "Quiet",
     budget: "Budget",
+    trial: "Trial",
   };
   return words[item && item.kind] || "Item";
 }
@@ -431,11 +443,12 @@ export function queueMark(item) {
   return word === "Failed" || word === "Landing" ? "failed" : "wait";
 }
 
-/** The page an item opens on: its plan, its task, or its session. */
+/** The page an item opens on: its plan, its task, its trial, or its session. */
 export function itemPage(item) {
   const data = (item && item.data) || {};
   if (item && item.kind === "plan" && data.plan_id) return { name: "plan", id: data.plan_id };
   if (item && item.kind === "task" && data.task_id) return { name: "task", id: data.task_id };
+  if (item && item.kind === "trial" && data.trial_id) return { name: "trial", id: data.trial_id };
   return item && item.session_id ? { name: "session", id: item.session_id } : null;
 }
 
@@ -1217,6 +1230,7 @@ export function eventLine(event) {
         return line("created", `judge ${event.session_id}  ${who(data)}  reads ${data.judges}`);
       }
       let text = `session ${event.session_id}  ${who(data)}  in ${data.cwd}`;
+      if (data.trial_id) text += `  (for trial ${data.trial_id}: ${trialRunName(data.trial)})`;
       if (data.parent_id) text += `  (continues ${data.parent_id})`;
       for (const rule of data.default_rules || []) text += `\nallowing  ${rule}  (it is a workspace of its own)`;
       for (const rule of data.saved_rules || []) text += `\nallowing  ${rule}  (saved for this folder)`;
@@ -1310,6 +1324,10 @@ export function eventLine(event) {
         `inbox  ${data.item_id} resolved: ${data.decision}` +
           (data.continued_session_id ? `, continued as ${data.continued_session_id}` : ""),
       );
+    case "trial.run_counted": {
+      const [, word] = RUN_MARKS[data.outcome] || ["", String(data.outcome || "")];
+      return line("note", `counted for trial ${data.trial_id}: ${word}${data.why ? `, ${data.why}` : ""}`);
+    }
     case "harness.limits": {
       const text = limitsLine(data);
       return text ? line("note", text) : null;
@@ -1389,10 +1407,7 @@ export function runBody(form) {
   const prompt = String(form.prompt || "");
   if (!prompt.trim()) throw new Error("write a prompt");
   const model = String(form.model || "").trim();
-  const allow = String(form.allow || "")
-    .split("\n")
-    .map((rule) => rule.trim())
-    .filter(Boolean);
+  const allow = ruleLines(form.allow);
   const env = [];
   for (const grant of form.grants || []) {
     if (!GRANTS[grant]) throw new Error(`unknown grant: ${grant}`);
@@ -1442,14 +1457,41 @@ export function runBody(form) {
   if (form.place === "workspace") {
     if (!form.workspaceId) throw new Error("choose a workspace");
     body.workspace_id = form.workspaceId;
-  } else {
-    const cwd = String(form.cwd || "").trim();
-    if (!/^(\/|[A-Za-z]:[\\/])/.test(cwd)) {
-      throw new Error("give the folder as a full path, starting with / (or C:\\ on Windows)");
-    }
-    body.cwd = cwd;
-  }
+  } else body.cwd = fullPath(form.cwd, "the folder");
   return body;
+}
+
+function fullPath(value, what) {
+  const path = String(value || "").trim();
+  if (!/^(\/|[A-Za-z]:[\\/])/.test(path)) {
+    throw new Error(`give ${what} as a full path, starting with / (or C:\\ on Windows)`);
+  }
+  return path;
+}
+
+function ruleLines(text) {
+  return String(text || "").split("\n").map((rule) => rule.trim()).filter(Boolean);
+}
+
+function newest(rows) {
+  return [...rows].sort((one, other) => (Date.parse(other.created_at) || 0) - (Date.parse(one.created_at) || 0))[0];
+}
+
+// A run of the demo agent does not count: a real task does not belong in its practice project.
+function realWork(sessions) {
+  return (sessions || []).filter((one) => one.cwd && one.harness !== "mock" && (!one.role || one.role === "worker"));
+}
+
+/** The folder the newest run worked in, to offer for the next. */
+export function newestFolder(sessions) {
+  const last = newest(realWork(sessions).filter((one) => !one.workspace_id));
+  return last ? last.cwd : "";
+}
+
+/** The project of the newest run that had a check, to offer for a trial. */
+export function checkedFolder(sessions) {
+  const last = newest(realWork(sessions).filter((one) => one.check));
+  return last ? last.folder || last.cwd : "";
 }
 
 /** A query string from the given values, leaving out empty ones. */
@@ -1460,6 +1502,145 @@ export function query(params) {
     parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
   }
   return parts.length ? "?" + parts.join("&") : "";
+}
+
+// --------------------------------------------------------------- skill trials
+
+// Where a trial stands or, once it is over, what it showed, with the dot that goes with it.
+const TRIAL_STATES = {
+  preparing: ["getting ready", "running"],
+  ready: ["waits for your yes", "stopped"],
+  running: ["running", "running"],
+  paused: ["waits", "stopped"],
+  cancelled: ["stopped", "idle"],
+  impossible: ["could not be tried", "failed"],
+  helped: ["helped", "finished"],
+  hurt: ["hurt", "failed"],
+  no_difference: ["no difference", "idle"],
+};
+const TRIAL_OPEN = new Set(["preparing", "ready", "running", "paused"]);
+
+export function trialState(trial) {
+  const name = (trial.result && trial.result.word) || trial.status;
+  const [word, dot] = TRIAL_STATES[name] || [String(name || "unknown"), "idle"];
+  return { word, dot };
+}
+
+/** What a person can do about a trial, by where it stands. */
+export function trialActions(trial) {
+  const yes = (label) => ({ verb: "start", label });
+  const no = (label) => ({ verb: "cancel", label });
+  if (trial.status === "ready") return [yes("Start the trial"), no("Drop it")];
+  if (trial.status === "paused") return [yes("Go on"), no("Stop the trial")];
+  if (trial.status === "preparing" || trial.status === "running") return [no("Stop the trial")];
+  return [];
+}
+
+/** A trial in a list: how its runs went on each side, or how many of them there are. */
+export function trialWords(trial) {
+  const { with: has = {}, without: lacks = {} } = trial.sides || {};
+  if (trial.status === "finished") return `${has.passed} of ${has.runs} passed with it, ${lacks.passed} of ${lacks.runs} without it`;
+  if (trial.status === "ready") return plural(trial.planned, "run");
+  return trial.planned && trial.started_at ? `${trial.counted} of ${plural(trial.planned, "run")}` : "";
+}
+
+/** The two sides of a trial as bars: how many of the runs that had an answer passed. */
+export function trialBars(trial) {
+  const bar = (name, label) => {
+    const side = (trial.sides && trial.sides[name]) || { runs: 0, passed: 0 };
+    return { label, percent: side.runs ? percent(side.passed, side.runs) : 0, words: side.runs ? `${side.passed} of ${side.runs} passed` : "none yet" };
+  };
+  return [bar("with", "With the skill"), bar("without", "Without it")];
+}
+
+const RUN_MARKS = { passed: ["✓", "passed"], failed: ["✕", "failed"], no_answer: ["–", "no answer"] };
+
+/** Which run of a trial it is: "task 2 with the skill, run 1". */
+export function trialRunName(run) {
+  return run ? `task ${run.task} ${run.side} the skill, run ${run.number}` : "";
+}
+
+function trialRun(run) {
+  const [mark, word] = RUN_MARKS[run.outcome] || ["", String(run.status || "running")];
+  const bits = [word + (run.why ? `, ${run.why}` : "")];
+  if (typeof run.seconds === "number") bits.push(durationWords(run.seconds, 1));
+  if (typeof run.cost_usd === "number") bits.push(`$${run.cost_usd.toFixed(2)} ${run.cost_reported ? "reported" : "estimated"}`);
+  if (run.outcome && run.side === "with" && !run.opened) bits.push("never opened the skill");
+  if (run.denials) bits.push(plural(run.denials, "refused call"));
+  const name = `run ${run.number} ${run.side} the skill`;
+  return { id: run.session_id, kind: run.outcome || "running", mark, words: `${name}: ${bits.join("; ")}` };
+}
+
+/** A trial's runs task by task, those with the skill beside those without it. While it is
+ * open the runs still to come have their places too. */
+export function trialRows(trial) {
+  const side = (task, name) => {
+    const runs = (trial.runs || []).filter((run) => run.task === task.number && run.side === name)
+      .sort((one, other) => one.number - other.number);
+    const answered = runs.filter((run) => run.outcome === "passed" || run.outcome === "failed").length;
+    const passed = runs.filter((run) => run.outcome === "passed").length;
+    const going = runs.filter((run) => !run.outcome).length;
+    return {
+      runs: runs.map(trialRun),
+      ahead: TRIAL_OPEN.has(trial.status) ? Math.max(0, trial.times - answered - going) : 0,
+      words: answered ? `${passed} of ${answered}` : "",
+    };
+  };
+  return (trial.tasks || []).filter((task) => task.fits).slice(0, trial.wanted).map((task) => ({
+    number: task.number,
+    id: task.session_id,
+    prompt: short(task.prompt, 160),
+    note: task.why || "",
+    with: side(task, "with"),
+    without: side(task, "without"),
+  }));
+}
+
+/** The past tasks a trial looked at and does not use, each with why. */
+export function trialLeftOut(trial) {
+  return (trial.tasks || []).filter((task) => task.fits === false)
+    .map((task) => ({ number: task.number, id: task.session_id, prompt: short(task.prompt, 160), why: task.why || "" }));
+}
+
+/** What was found in a folder for a trial, in words: how many past tasks can be run again, and
+ * why the other conversations in it cannot. */
+export function pastTaskWords(found) {
+  const many = found.tasks.length;
+  const lines = [many ? `${plural(many, "past task")} here can be run again.` : "No past task here can be run again."];
+  for (const [why, number] of Object.entries(found.others || {})) {
+    lines.push(`${plural(number, "other conversation")} cannot be: ${why}.`);
+  }
+  return lines;
+}
+
+/** The skills a trial in a folder could be about, for the agent that would do it: the one
+ * chosen, or else the one that did the newest of the past tasks. */
+export function skillChoices(found, harness = "") {
+  const agentName = harness || (newest(found.tasks) || {}).harness;
+  return (found.skills || []).filter((skill) => skill.harness === agentName)
+    .map((skill) => ({ name: skill.name, words: skill.description ? `${skill.name}: ${short(skill.description, 90)}` : skill.name }));
+}
+
+/** The body `POST /v1/trials` wants for the form that begins a trial. Throws an Error whose
+ * message can be shown as it is. */
+export function trialBody(form) {
+  const cwd = fullPath(form.cwd, "the project folder");
+  const skill = form.folder === undefined ? String(form.skill || "").trim() : fullPath(form.folder, "the skill's folder");
+  if (!skill) throw new Error("choose a skill");
+  const minutes = String(form.minutes || "").trim();
+  if (minutes && !(Number(minutes) > 0)) throw new Error("the minutes of a run must be a number above 0");
+  return {
+    cwd,
+    skill,
+    sessions: form.sessions || [],
+    tasks: count(form.tasks, "the number of past tasks"),
+    times: count(form.times, "the number of runs"),
+    harness: form.harness || null,
+    model: String(form.model || "").trim() || null,
+    allow_tools: ruleLines(form.allow),
+    setup: String(form.setup || "").trim() || null,
+    minutes: minutes ? Number(minutes) : null,
+  };
 }
 
 // ------------------------------------------------------------------ scorecard

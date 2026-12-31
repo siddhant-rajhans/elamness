@@ -1,5 +1,5 @@
 // The web screen: the inbox, sessions, one session live, a form for a new run, a task's
-// attempts side by side, and the scorecard.
+// attempts side by side, the scorecard, and trials of a skill.
 //
 // It only talks to the daemon's API under /v1, with the token as a bearer header.
 // The token comes from the URL fragment that `elam open` makes, is kept in this
@@ -170,7 +170,7 @@ function dispatch(event) {
       flash(String(error && error.message ? error.message : error));
     }
   }
-  if (/^(inbox\.|session\.(created|finished|failed|cancelled|interrupted)|plan\.|task\.|harness\.)/.test(event.type)) {
+  if (/^(inbox\.|session\.(created|finished|failed|cancelled|interrupted)|plan\.|task\.|trial\.|harness\.)/.test(event.type)) {
     scheduleRefresh();
   }
 }
@@ -360,14 +360,17 @@ async function refreshStrip() {
   let sessions = [];
   let items = [];
   let limits = null;
+  let trials = [];
+  const orElse = (nothing) => (error) => {
+    if (error instanceof Refused) throw error;
+    return nothing;
+  };
   try {
-    [{ sessions }, { items }, limits] = await Promise.all([
+    [{ sessions }, { items }, limits, { trials }] = await Promise.all([
       api("GET", "/v1/sessions" + logic.query({ newest: NEWEST })),
       api("GET", "/v1/inbox" + logic.query({ status: "all", newest: NEWEST })),
-      api("GET", "/v1/limits").catch((error) => {
-        if (error instanceof Refused) throw error;
-        return null;
-      }),
+      api("GET", "/v1/limits").catch(orElse(null)),
+      api("GET", "/v1/trials" + logic.query({ at_work: 1 })).catch(orElse({ trials: [] })),
     ]);
   } catch {
     if (!token) return;
@@ -379,15 +382,17 @@ async function refreshStrip() {
   const found = logic.lanes(sessions, items);
   refreshLaneFacts(found);
   const running = found.filter((lane) => lane.running);
-  fill(stripNeeds, logic.roomWords(open, running.length).map((words, index) =>
+  const working = running.length + trials.length;
+  fill(stripNeeds, logic.roomWords(open, working).map((words, index) =>
     el("span", { cls: ["pill-part", index ? "working" : open ? "waiting" : null], text: words })));
   stripNeeds.classList.toggle("needs", open > 0);
   fill(
     stripRuns,
-    running.length ? running.slice(0, 5).map(stripLane) : el("p", { cls: "corner-none", text: "No agent is working" }),
+    trials.map(stripTrial),
+    working ? running.slice(0, 5).map(stripLane) : el("p", { cls: "corner-none", text: "No agent is working" }),
     running.length > 5 ? el("p", { cls: "corner-none", text: `and ${running.length - 5} more` }) : null,
   );
-  drawCorners(sessions, items, waiting, running.length);
+  drawCorners(sessions, items, waiting, working);
   suggestFolder(sessions);
   fill(stripUsage, usageRings(limits, undefined, logic.signInProblems(items)));
 }
@@ -450,6 +455,15 @@ function stripLane(lane) {
     el("span", { cls: "strip-agent", text: agentLabel(lane) }),
     laneBar(lane),
     el("span", { cls: "strip-state", text: [logic.laneWords(lane), lane.detail].filter(Boolean).join(": ") }),
+  );
+}
+
+function stripTrial(trial) {
+  return el(
+    "button",
+    { cls: "strip-lane", attrs: { type: "button", title: trial.title }, on: { click: () => show("trial", trial.id) } },
+    el("span", { cls: "strip-agent", text: `Trial of ${trial.skill.name}` }),
+    el("span", { cls: "strip-state", text: logic.trialWords(trial) || logic.trialState(trial).word }),
   );
 }
 
@@ -591,10 +605,11 @@ function undo(id = null) {
 
 // The views that draw an item's card, and so change with a decision. Others are left as
 // they are: a New run form half filled in, or Evals with a benchmark file open.
-const DECIDED_VIEWS = new Set(["inbox", "task", "plan", "session"]);
+const DECIDED_VIEWS = new Set(["inbox", "task", "plan", "session", "trial"]);
 
-/** Redraw the view a decision changed: Today, or a task, plan or session page. */
+/** Redraw the view a decision changed: Today, or a task, plan, trial or session page. */
 function redrawDecided() {
+  if (view.name === "trial" && !view.id) return; // the form that begins one
   if (DECIDED_VIEWS.has(view.name)) show(view.name, view.id, { keepFlash: true });
 }
 
@@ -759,6 +774,7 @@ function paletteCommands() {
     found.push({ label: `${logic.kindWord(item)}: ${item.title}`, key: null, run: () => pickUp(id) });
   }
   found.push({ label: "Write a task", key: "/", run: () => writeTask() });
+  found.push({ label: "Try a skill on past tasks", key: null, run: () => show("trial") });
   for (const [key, name] of Object.entries(KEY_VIEWS)) {
     found.push({ label: `Go to ${VIEW_WORDS[name]}`, key, run: () => show(name) });
   }
@@ -894,7 +910,7 @@ function show(name, id = null, options = {}) {
   main.classList.toggle("panel", name !== "inbox");
   const mine = ++renderCount;
   const current = () => mine === renderCount;
-  const draw = { inbox: drawInbox, sessions: drawSessions, run: drawRun, score: drawScore, insights: drawInsights, session: drawSession, plan: drawPlan, task: drawTask }[name];
+  const draw = { inbox: drawInbox, sessions: drawSessions, run: drawRun, score: drawScore, insights: drawInsights, session: drawSession, plan: drawPlan, task: drawTask, trial: drawTrial }[name];
   draw(id, current, { ...options, moved }).catch((error) => {
     if (error instanceof Refused) return;
     if (current()) fill(main, el("p", { cls: "error", text: error.message || String(error) }));
@@ -903,12 +919,13 @@ function show(name, id = null, options = {}) {
 
 function button(label, onClick, options = {}) {
   return el("button", {
-    cls: [options.primary ? "primary" : options.link ? "link" : null, options.cls || null],
+    cls: [options.primary ? "primary" : options.link ? "link" : null, ...[options.cls || null].flat()],
     attrs: {
       type: "button",
       disabled: options.disabled || false,
       title: options.title || null,
       "aria-keyshortcuts": options.keys || null,
+      id: options.id || null,
     },
     on: { click: onClick },
     text: label,
@@ -1280,9 +1297,8 @@ async function drawComposer() {
  * agent does not count: a real task does not belong in its practice project. */
 function suggestFolder(sessions) {
   if (!composer || composer.touched || composer.cwd.value) return;
-  const last = (sessions || []).filter((one) => one.cwd && one.harness !== "mock" && !one.workspace_id && (!one.role || one.role === "worker"))
-    .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))[0];
-  if (last) composer.cwd.value = last.cwd;
+  const last = logic.newestFolder(sessions);
+  if (last) composer.cwd.value = last;
 }
 
 /** Bring the keyboard to the composer. */
@@ -1545,8 +1561,9 @@ function inboxCard(item, options = {}) {
       el("span", { cls: "badge", text: logic.kindWord(item) }),
       el("span", { cls: "card-title", text: item.title }),
     ),
-    item.kind === "task"
-      ? el("div", { cls: ["muted", "card-meta"] }, el("span", { cls: "data", text: item.id }), ", ", ageText(item.opened_at, " ago"), ", task ", taskLink(data.task_id))
+    item.kind === "task" || item.kind === "trial"
+      ? el("div", { cls: ["muted", "card-meta"] }, el("span", { cls: "data", text: item.id }), ", ", ageText(item.opened_at, " ago"),
+          item.kind === "task" ? [", task ", taskLink(data.task_id)] : [", ", trialLink(data.trial_id), `, in ${folderName(data.folder)}`])
       : el(
           "div",
           { cls: ["muted", "card-meta"] },
@@ -1586,6 +1603,7 @@ function inboxCard(item, options = {}) {
   else if (item.kind === "task") taskComparison(body, data.attempts || [], data.dirty ? data.repo : null);
   else if (item.kind === "failed" && data.todo !== undefined) failedBody(body, data, item.id);
   else if (item.kind === "question") questionBody(body, data);
+  else if (item.kind === "trial") trialLines(body, String(item.detail || "").split("\n"));
   else if (item.detail) body.appendChild(textBlock(item.detail));
   if (data.todo === undefined) {
     for (const line of logic.heldNotes(item.kind, data)) body.appendChild(el("p", { cls: "muted", text: line }));
@@ -1700,6 +1718,8 @@ function sent(item, outcome, action) {
   if (session) links.push({ before: ", continued as ", text: session, name: "session", id: session, words: `continued from ${item.id}` });
   const plan = outcome.plan_id;
   if (plan) links.push({ before: ", plan ", text: plan, name: "plan", id: plan, words: `the plan of ${item.id}` });
+  const trial = outcome.continued_trial_id;
+  if (trial) links.push({ before: ", ", text: trial, name: "trial", id: trial, words: `the trial of ${item.id}` });
   flash([logic.doneWords(action.label), ...resultParts(links), `: ${logic.itemWords(item)}`, ...saved], { fade: !saved.length });
   redrawDecided();
 }
@@ -2288,6 +2308,7 @@ function sessionHeader(session) {
     field("judge", session.judge ? `${[session.judge.harness, session.judge.model].filter(Boolean).join("/")}, up to ${logic.plural(session.judge.send_backs, "send-back")}` : null),
     field("check", session.check ? `${session.check.command}, up to ${logic.plural(session.check.send_backs, "send-back")}${session.check.unsandboxed ? ", no sandbox" : ""}` : null),
     field("task", session.task_id ? el("span", {}, taskLink(session.task_id), session.attempt ? `, attempt ${session.attempt}` : "") : null),
+    field("trial", session.trial_id ? el("span", {}, trialLink(session.trial_id), `, ${logic.trialRunName(session.trial)}`) : null),
     field("reads", session.judges ? sessionLink(session.judges) : null),
     field("continues", session.parent_id ? sessionLink(session.parent_id) : null),
     field("why", session.reason !== "start" ? session.reason : null),
@@ -2527,6 +2548,10 @@ async function drawPlan(planId, current) {
 }
 
 // -------------------------------------------------------------------- tasks
+
+function trialLink(trialId) {
+  return button(trialId, () => show("trial", trialId), { link: true, cls: "data" });
+}
 
 function taskLink(taskId) {
   if (!taskId) return el("span", { cls: "muted", text: "-" });
@@ -3113,6 +3138,7 @@ async function drawScore(since, current) {
       el("label", { cls: "since" }, "Conversations started in ", sincePicker("score", since, "conversations started in")),
     ),
   ];
+  parts.push(trialsCard(current));
   if (!card.folders.length) {
     parts.push(el("p", { cls: "muted", text: "No conversations yet. Each run you accept or send back is counted here, and a task given to two agents compares them." }));
   }
@@ -3150,6 +3176,335 @@ async function drawScore(since, current) {
   if (card.folders.length) parts.push(el("div", { cls: "notes" }, logic.SCORE_NOTES.map((note) => el("p", { cls: "muted", text: note }))));
   parts.push(benchmarkCostPanel());
   fill(main, ...parts);
+}
+
+// ------------------------------------------------------------- skill trials
+
+/** Call `draw` again a moment after an event that `about` says it is about, for as long as
+ * this view is shown; a burst of them draws once. */
+function drawAfter(about, draw) {
+  let timer = null;
+  listeners.add((event) => {
+    if (timer || !about(event)) return;
+    timer = setTimeout(() => {
+      timer = null;
+      draw().catch(() => {}); // shown at the next event
+    }, 500);
+  });
+}
+
+const TRIALS_SHOWN = 5;
+
+/** On Evals: the newest trials, and the way to a new one. */
+function trialsCard(current) {
+  const list = el("div");
+  let all = false;
+  const draw = async () => {
+    const { trials } = await api("GET", "/v1/trials");
+    if (!current()) return;
+    const more = trials.length - TRIALS_SHOWN;
+    fill(
+      list,
+      trials.length ? el("ul", { cls: "trial-list" }, (all ? trials : trials.slice(0, TRIALS_SHOWN)).map(trialRow)) : null,
+      more > 0 && !all ? button(`Show ${more} more`, () => { all = true; draw(); }, { link: true }) : null,
+    );
+  };
+  draw().catch((error) => {
+    if (current() && !(error instanceof Refused)) fill(list, el("p", { cls: "error", text: error.message }));
+  });
+  drawAfter((event) => event.type.startsWith("trial."), draw);
+  return el(
+    "section",
+    { cls: ["card", "trials"] },
+    el(
+      "div",
+      { cls: "trials-head" },
+      el("div", {}, heading("h2", "Does a skill help?"),
+        el("p", { cls: "muted", text: "Past tasks of yours run again, with the skill and without it, and each task's own check says which runs pass." })),
+      button("Try a skill", () => show("trial")),
+    ),
+    list,
+  );
+}
+
+function trialRow(trial) {
+  const state = logic.trialState(trial);
+  return el(
+    "li",
+    {},
+    el(
+      "button",
+      { cls: "trial-row", attrs: { type: "button", title: trial.title }, on: { click: () => show("trial", trial.id) } },
+      el("span", { cls: "state" }, el("span", { cls: ["dot", "dot-" + state.dot] }), state.word),
+      el("strong", { text: trial.skill.name }),
+      el("span", { cls: "trial-words", text: logic.trialWords(trial) }),
+      el("span", { cls: "muted", text: folderName(trial.folder) }),
+      el("span", { cls: ["muted", "trial-when"] }, ageText(trial.created_at)),
+    ),
+  );
+}
+
+function trialLines(body, lines) {
+  for (const line of lines) if (line) body.appendChild(el("p", { cls: "trial-line", text: line }));
+}
+
+/** One trial: what it says, how each side did, what can be done, and every run. */
+async function drawTrial(trialId, current) {
+  if (!trialId) return drawTrialForm(current);
+  const path = `/v1/trials/${encodeURIComponent(trialId)}`;
+  const top = el("section", { cls: "card" });
+  const runs = el("div");
+  const { trial } = await api("GET", path);
+  if (!current()) return;
+  fill(main, heading("h1", `Trial of the skill ${trial.skill.name}`), top, runs, trialFacts(trial));
+  const put = (found) => {
+    // The keyboard stays on the run it is on.
+    const kept = document.activeElement && runs.contains(document.activeElement) ? document.activeElement.id : "";
+    fill(top, trialTop(found));
+    fill(runs, trialRuns(found));
+    if (kept) document.getElementById(kept)?.focus();
+  };
+  put(trial);
+  drawAfter((event) => event.type.startsWith("trial.") && (event.data || {}).trial_id === trialId, async () => {
+    const found = await api("GET", path);
+    if (current()) put(found.trial);
+  });
+}
+
+function trialTop(trial) {
+  const state = logic.trialState(trial);
+  const message = el("div", { cls: "error" });
+  const lines = el("div", { cls: "trial-lines" });
+  trialLines(lines, trial.notes);
+  const holder = { id: "trial:" + trial.id, title: `Trial ${trial.id}` };
+  const held = holds.get(holder.id);
+  const buttons = logic.trialActions(trial).map((action) =>
+    button(action.label, trialDecision(trial.id, action, holder), { primary: action.verb === "start" }));
+  return [
+    el("div", { cls: "card-head" },
+      el("span", { cls: ["badge", "state"] }, el("span", { cls: ["dot", "dot-" + state.dot] }), state.word),
+      el("span", { cls: "card-title", text: trial.title })),
+    trial.counted ? trialBarsView(trial) : null,
+    lines,
+    held
+      ? el("div", { cls: "held-note", attrs: { role: "status" } },
+          el("span", { cls: "held-words", text: `${held.label}: sending in ${HOLD_MS / 1000} seconds.` }),
+          button("Undo", () => undo(holder.id), { keys: "Z" }))
+      : buttons.length ? el("div", { cls: "buttons" }, buttons) : null,
+    message,
+  ];
+}
+
+/** Each side of a trial as a bar with its count beside it, so colour is never the only sign. */
+function trialBarsView(trial) {
+  return el("div", { cls: "trial-bars" }, logic.trialBars(trial).map((bar) => [
+    el("span", { text: bar.label }),
+    el("span", { cls: "trial-bar" }, el("span", { cls: "p-" + bar.percent })),
+    el("strong", { text: bar.words }),
+  ]));
+}
+
+function trialDecision(trialId, action, holder) {
+  return () =>
+    hold(
+      holder,
+      action.label,
+      (extra) => api("POST", `/v1/trials/${encodeURIComponent(trialId)}/${action.verb}`, {}, extra),
+      ({ trial }) => {
+        flash(`${logic.doneWords(action.label)}: the skill ${trial.skill.name}`, { fade: true });
+        redrawDecided();
+      },
+    );
+}
+
+function trialRuns(trial) {
+  const rows = logic.trialRows(trial);
+  const left = logic.trialLeftOut(trial);
+  const [WITH, WITHOUT] = ["With the skill", "Without it"];
+  const side = (found, name) => el(
+    "td",
+    {},
+    el("span", { cls: ["muted", "trial-side"], text: name }),
+    el("div", { cls: "trial-runs" },
+      found.runs.map((run) => button(run.mark, () => show("session", run.id), { cls: ["run-chip", "run-" + run.kind], title: run.words, id: "run-" + run.id })),
+      Array.from({ length: found.ahead }, () => el("span", { cls: ["run-chip", "run-ahead"], attrs: { title: "still to come" } })),
+      found.words ? el("span", { cls: ["muted", "trial-count"], text: found.words }) : null),
+  );
+  const task = (row, note) => el("td", { cls: "task-prompt" }, button(`${row.number}. ${row.prompt}`, () => show("session", row.id), { link: true, title: "Open the past task" }),
+    note ? el("span", { cls: ["muted", "trial-note"], text: note }) : null);
+  return [
+    rows.length
+      ? [heading("h2", "Each run"),
+          el("div", { cls: "score-wrap" }, el("table", { cls: ["score", "trial-table"] },
+            el("thead", {}, el("tr", {}, ["Past task", WITH, WITHOUT].map((name) => el("th", { text: name })))),
+            el("tbody", {}, rows.map((row) => el("tr", {}, task(row, row.note), side(row.with, WITH), side(row.without, WITHOUT))))))]
+      : null,
+    left.length
+      ? [heading("h2", "Looked at and not used"),
+          el("div", { cls: "score-wrap" }, el("table", { cls: ["score", "trial-table"] },
+            el("tbody", {}, left.map((row) => el("tr", {}, task(row, row.why))))))]
+      : null,
+  ];
+}
+
+/** What a trial was asked for: the same for as long as it is there. */
+function trialFacts(trial) {
+  const skill = trial.skill;
+  return el(
+    "details",
+    { cls: "card-details" },
+    el("summary", { text: "What is tried, where and with what" }),
+    el(
+      "dl",
+      { cls: "fields" },
+      field("skill", skill.source + (trial.installed ? " (installed: the runs without it have it switched off)" : "")),
+      field("it says", skill.description),
+      field("left out", (skill.left_out || []).join(", ")),
+      field("opening it runs", (skill.commands || []).join(", ")),
+      field("project folder", trial.folder),
+      field("agent", [trial.harness, trial.model].filter(Boolean).join("/")),
+      field("permission rules", (trial.allow_tools || []).join(", ")),
+      field("first in each copy", trial.setup),
+      field("trial", el("span", { cls: "data", text: trial.id })),
+      field("begun", logic.exactTime(trial.created_at)),
+    ),
+  );
+}
+
+/** The form that begins a trial. What it takes is shown, and asked about, before any run. */
+async function drawTrialForm(current) {
+  const [{ harnesses }, { sessions }] = await Promise.all([
+    api("GET", "/v1/harnesses"),
+    api("GET", "/v1/sessions" + logic.query({ newest: NEWEST })),
+  ]);
+  if (!current()) return;
+  const text = (id, placeholder = "") => el("input", { attrs: { type: "text", id, placeholder, autocomplete: "off", spellcheck: "false" } });
+  const number = (id, max, placeholder) => el("input", { attrs: { type: "number", id, min: 1, max, placeholder } });
+  const label = (id, words) => el("label", { attrs: { for: id }, text: words });
+  const setting = (id, title, control, hint) => el("div", {}, label(id, title), control, hint ? el("p", { cls: "hint", text: hint }) : null);
+
+  const cwd = text("trial-cwd", "Choose a folder or paste its full path");
+  const skill = el("select", { attrs: { id: "trial-skill" } });
+  const folder = text("trial-folder", "/full/path/to/the/skill");
+  const folderRow = el("div", {}, label("trial-folder", "The skill's folder"), folderPicker(folder), el("p", { cls: "hint", text: "The one that holds its SKILL.md." }));
+  const harness = el(
+    "select",
+    { attrs: { id: "trial-harness" } },
+    el("option", { attrs: { value: "" }, text: "The one that did them last" }),
+    harnesses.filter((one) => one.installed !== false).map((one) => el("option", { attrs: { value: one.name }, text: AGENT_NAMES[one.name] || one.name })),
+  );
+  const model = text("trial-model");
+  const tasks = number("trial-tasks", 12, "3");
+  const times = number("trial-times", 20, "3");
+  const minutes = number("trial-minutes", 1440, "");
+  const setup = text("trial-setup", "npm ci");
+  const allow = el("textarea", { attrs: { id: "trial-allow", rows: 2 } });
+  const said = el("div", { cls: "hint", attrs: { id: "trial-found", "aria-live": "polite" } });
+  const picks = el("fieldset", { attrs: { hidden: true } });
+  const error = el("div", { cls: "error", attrs: { role: "alert" } });
+  const OTHER = ""; // a skill is chosen by its name, and this one by its folder
+
+  let found = null;
+  let foundFor = null;
+  const chosen = new Set();
+  const drawSkills = () => {
+    const before = skill.value;
+    const choices = found ? logic.skillChoices(found, harness.value) : [];
+    fill(skill, choices.map((choice) => el("option", { attrs: { value: choice.name }, text: choice.words })),
+      el("option", { attrs: { value: OTHER }, text: choices.length ? "Another one, from its folder" : "From its folder" }));
+    skill.value = choices.some((choice) => choice.name === before) ? before : choices.length ? choices[0].name : OTHER;
+    folderRow.hidden = skill.value !== OTHER;
+    model.placeholder = harness.value ? "Use the agent’s default" : "The one used then";
+  };
+  const drawPicks = () => {
+    const rows = found ? found.tasks : [];
+    picks.hidden = !rows.length;
+    fill(picks, el("legend", { text: "Which past tasks" }),
+      el("p", { cls: "hint", text: "Tick none to leave it to Elamness: those that took more than one try come first, since an easy task shows nothing." }),
+      rows.slice(0, 30).map((task, index) => {
+        const box = el("input", { attrs: { type: "checkbox", id: `trial-task-${index}`, checked: chosen.has(task.session_id) } });
+        box.addEventListener("change", () => (box.checked ? chosen.add(task.session_id) : chosen.delete(task.session_id)));
+        const how = task.solved ? `passed at try ${task.tries}` : "never passed";
+        return el("label", { cls: "check", attrs: { for: `trial-task-${index}` } }, box, el("span", {}, logic.short(task.prompt, 110), el("span", { cls: "muted", text: ` (${how})` })));
+      }));
+  };
+  const look = async () => {
+    const path = cwd.value.trim();
+    if (path === foundFor) return;
+    foundFor = path;
+    found = null;
+    chosen.clear();
+    let words = [];
+    if (path) {
+      fill(said, "Looking for past tasks.");
+      try {
+        const answer = await api("GET", "/v1/past-tasks" + logic.query({ cwd: path }));
+        if (foundFor !== path) return;
+        found = answer;
+        words = logic.pastTaskWords(answer);
+      } catch (problem) {
+        if (foundFor !== path || problem instanceof Refused) return;
+        words = [problem.message];
+      }
+    }
+    if (!current()) return;
+    fill(said, words.map((line) => el("div", { text: line })));
+    drawSkills();
+    drawPicks();
+  };
+  skill.addEventListener("change", () => { folderRow.hidden = skill.value !== OTHER; });
+  harness.addEventListener("change", drawSkills);
+  cwd.addEventListener("change", look);
+
+  const begin = async () => {
+    if (submit.disabled) return;
+    clear(error);
+    try {
+      const body = logic.trialBody({
+        cwd: cwd.value,
+        skill: skill.value,
+        folder: skill.value === OTHER ? folder.value : undefined,
+        sessions: [...chosen],
+        tasks: tasks.value,
+        times: times.value,
+        harness: harness.value,
+        model: model.value,
+        allow: allow.value,
+        setup: setup.value,
+        minutes: minutes.value,
+      });
+      submit.disabled = true;
+      const { trial } = await api("POST", "/v1/trials", body);
+      show("trial", trial.id);
+    } catch (problem) {
+      if (!(problem instanceof Refused)) fill(error, problem.message);
+      submit.disabled = false;
+    }
+  };
+  const submit = button("Get it ready", begin, { primary: true });
+  const advanced = el("details", { cls: "run-options" },
+    el("summary", {}, "Advanced options", el("span", { cls: "hint", text: "Which tasks, how many runs, agent and setup" })),
+    el("div", { cls: "run-option-body" },
+      picks,
+      el("div", { cls: "pair" }, setting("trial-tasks", "How many past tasks", tasks), setting("trial-times", "Runs of each, on each side", times, "Raised where fewer could show nothing.")),
+      el("div", { cls: "pair" }, setting("trial-harness", "Agent", harness), setting("trial-model", "Model", model)),
+      setting("trial-setup", "First in each fresh copy", setup, "A command that installs what the check needs. A copy holds only what git tracks and new files, no installed packages."),
+      setting("trial-minutes", "Minutes a run may take", minutes, "Left blank: three times what the past one took, and 15 at least."),
+      setting("trial-allow", "Extra permission rules", allow, "One rule per line. Both sides get them.")));
+  drawSkills();
+  fill(main, el("div", { cls: "new-run" },
+    el("header", { cls: "new-run-head" }, heading("h1", "Try a skill"),
+      el("p", { cls: "muted", text: "See whether a skill helps on your own work. Past tasks of yours run again, with the skill and without it, each in a fresh copy of the folder as it was then, and each task's own check says which runs pass." })),
+    el("div", { cls: ["form", "run-sheet"] },
+      el("div", {}, label("trial-cwd", "Project folder"), folderPicker(cwd, look), said),
+      el("div", {}, label("trial-skill", "Skill"), skill),
+      folderRow, advanced, error,
+      el("div", { cls: "run-actions" }, el("p", { cls: "hint", text: "This part is free. What the runs take is shown before any of them starts." }), submit))));
+  const last = logic.checkedFolder(sessions);
+  if (last) {
+    cwd.value = last;
+    look();
+  }
 }
 
 // ----------------------------------------------------------------- insights

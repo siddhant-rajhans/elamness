@@ -167,10 +167,12 @@ class TrialManager:
 
     # ------------------------------------------------------------- the person
 
-    def candidates(self, cwd: Path | str) -> dict[str, Any]:
+    async def candidates(self, cwd: Path | str) -> dict[str, Any]:
         """The past tasks of a folder that a trial could use, in the order it would try them,
-        and why its other conversations cannot be."""
-        folder = str(self._sessions.folder_of(self._sessions.check_cwd(cwd))[0])
+        why its other conversations cannot be, and the skills each agent has there."""
+        directory = self._sessions.check_cwd(cwd)
+        folder = str((await asyncio.to_thread(self._sessions.folder_of, directory))[0])
+        there = await asyncio.to_thread(self._skills, directory, Path(folder))
         shown = ("session_id", "prompt", "harness", "model", "inside", "tries", "helped", "seconds")
         rows = [
             {
@@ -182,7 +184,19 @@ class TrialManager:
             for task in pasttasks.find(self._state, folder)
         ]
         others = pasttasks.others(self._state, folder)
-        return {"folder": folder, "tasks": rows, "others": others}
+        return {"folder": folder, "tasks": rows, "others": others, "skills": there}
+
+    def _skills(self, directory: Path, folder: Path) -> list[dict[str, str]]:
+        found = []
+        for harness, adapter in self._adapters.items():
+            asked = getattr(adapter, "skill_places", None)
+            if callable(asked):
+                looked = _looked_in(asked(), directory, folder)
+                found += [
+                    {"harness": harness, "name": name, "description": description}
+                    for name, description in skills.listed(looked)
+                ]
+        return found
 
     async def create(
         self,
@@ -493,7 +507,7 @@ class TrialManager:
             if found["after"]["result"] != checking.PASS:
                 return {**found, "why": _fails_there(found["after"])}
             named = short(", ".join(found.get("tests") or ()), 120)
-            why = f"with the tests its work came with then: {named}" if named else None
+            why = f"checked with {named} from the work that passed" if named else None
             return {**found, "fits": True, "why": why}
         except LogNotWritten:
             raise
@@ -929,11 +943,13 @@ class TrialManager:
         runs = [{**run, **trialreport.ran(sessions[run["session_id"]])} for run in trial.runs]
         return {**trial.to_dict(), "runs": runs, **trialreport.summary(self._state, trial)}
 
-    def listed(self) -> list[dict[str, Any]]:
-        """Every trial, the newest first, without its tasks and runs."""
+    def listed(self, *, at_work: bool = False) -> list[dict[str, Any]]:
+        """Every trial, the newest first, without its tasks and runs; or only those that go on
+        without anyone."""
         rows = [
             {**trial.to_dict(), **trialreport.summary(self._state, trial)}
             for trial in reversed(self._state.trials.values())
+            if not at_work or trial.status in (PREPARING, RUNNING)
         ]
         return [
             {key: value for key, value in row.items() if key not in ("runs", "tasks")}
@@ -1051,16 +1067,24 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 def _read_skill(given: str, directory: Path, folder: Path, places: SkillPlaces) -> skills.Skill:
-    """The skill in a folder, or the one of this name that the project or the person has."""
+    """The skill in a folder, or the one of this name that the project or the person has. A
+    folder that only happens to have the name of a skill, such as `docs`, is not meant."""
     path = directory / Path(given).expanduser()
-    if path.is_dir() or not _NAME.fullmatch(given):
-        return skills.read(path)
-    looked = dict.fromkeys([directory / places.project, folder / places.project, *places.person])
-    found = skills.installed(given, looked)
-    if found is None:
-        named = ", ".join(map(str, looked))
-        raise ElamError(f"there is no skill named {given}: looked in {named}")
-    return skills.read(found)
+    if _NAME.fullmatch(given) and not (path / skills.SKILL_FILE).is_file():
+        looked = _looked_in(places, directory, folder)
+        found = skills.installed(given, looked)
+        if found is not None:
+            return skills.read(found)
+        if not path.is_dir():
+            named = ", ".join(map(str, looked))
+            raise ElamError(f"there is no skill named {given}: looked in {named}")
+    return skills.read(path)
+
+
+def _looked_in(places: SkillPlaces, directory: Path, folder: Path) -> list[Path]:
+    """Where an agent that runs in `directory` looks for skills, the nearest first."""
+    near = [directory / places.project, folder / places.project]
+    return list(dict.fromkeys([*near, *places.person]))
 
 
 def _installed(

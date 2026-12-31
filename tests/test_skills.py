@@ -191,6 +191,21 @@ def test_an_installed_skill_is_found_by_its_name(tmp_path: Path) -> None:
     assert skills.installed("other", [home]) is None
 
 
+def test_the_skills_an_agent_may_open_by_itself_are_listed(tmp_path: Path) -> None:
+    near, far = tmp_path / "near", tmp_path / "far"
+    skill(near)
+    skill(far, name="plain")
+    skill(far, "disable-model-invocation: true\n", name="by-hand")
+    skill(far, body="x" * (skills.MAX_TEXT + 1), name="too-long")
+    again = skill(far)  # the agent takes the nearer one of two with one name
+    (again / "SKILL.md").write_text("---\nname: tidy\ndescription: Another\n---\n")
+    (far / "broken").mkdir()
+    (far / "broken" / "SKILL.md").write_text("---\n{x\n---\n")
+    folders = [tmp_path / "nothing", near, far]
+    assert list(skills.listed(folders)) == [("tidy", "Tidies code"), ("plain", "Tidies code")]
+    assert skills.installed("tidy", folders) == near / "tidy"
+
+
 def test_commands_the_skill_runs_when_it_is_opened(tmp_path: Path) -> None:
     body = "Now:\n!`git diff HEAD`\n\n```!\nnpm test\nnpm run lint\n```\nand not `this` or!`that`\n"
     found = skills.read(skill(tmp_path, body=body))

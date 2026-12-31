@@ -1570,11 +1570,12 @@ def cmd_task_show(args: argparse.Namespace) -> int:
 def cmd_trial_run(args: argparse.Namespace) -> int:
     client = _client(args)
     given = Path(args.skill).expanduser()
+    path = given.name != args.skill or given.is_file() or (given / "SKILL.md").is_file()
     harness, _, model = (args.agent or "").partition(":")
     body = {
         "cwd": str(Path(args.cwd or ".").resolve()),
-        # A folder is named from where the person is; anything else is an installed skill.
-        "skill": str(given.resolve()) if given.exists() else args.skill,
+        # A path is from where the person is; a bare name is a skill the project or agent has.
+        "skill": str(given.resolve()) if path else args.skill,
         "sessions": [_resolve(client, "session", ref) for ref in args.sessions],
         "tasks": args.tasks,
         "times": args.times,

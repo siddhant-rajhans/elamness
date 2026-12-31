@@ -1694,7 +1694,7 @@ ul.plain li {
 .run-sheet label {
   margin-bottom: 6px;
 }
-.run-sheet input[type=text], .run-sheet select, .run-sheet textarea {
+.run-sheet input[type=text], .run-sheet input[type=number], .run-sheet select, .run-sheet textarea {
   background: var(--bg);
 }
 .run-sheet #run-prompt {
@@ -2393,6 +2393,219 @@ table.evals tbody th {
 .insight table.score th,
 .insight table.score td {
   padding: 6px 10px;
+}
+
+/* -------- trials of a skill: a list on Evals, and a page with a mark for every run */
+
+.trials {
+  margin-top: 18px;
+}
+
+.trials-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+
+.trials-head > div {
+  flex: 1 1 260px;
+}
+
+.trials-head h2 {
+  margin: 0 0 2px;
+}
+
+.trials-head p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.trial-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trial-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.trial-row {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) 3rem;
+  gap: 4px 14px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+}
+
+.trial-row:hover {
+  background: var(--hover);
+}
+
+.trial-row > span,
+.trial-row > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trial-row .trial-when {
+  text-align: right;
+}
+
+#trial-found {
+  margin-top: 6px;
+}
+
+.trial-line {
+  margin: 6px 0;
+  max-width: 78ch;
+}
+
+.trial-bars {
+  display: grid;
+  grid-template-columns: auto minmax(60px, 420px) auto;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: start;
+  margin: 14px 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trial-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.trial-bar > span {
+  display: block;
+  width: calc(var(--p, 0) * 1%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green);
+}
+
+table.trial-table td {
+  vertical-align: top;
+  white-space: normal;
+}
+
+.trial-table .task-prompt {
+  max-width: 520px;
+}
+
+.trial-table .task-prompt button {
+  white-space: normal;
+}
+
+/* Which side the marks are of, where there is no room for the table's head. */
+.trial-side {
+  display: none;
+}
+
+.trial-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.trial-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.trial-count {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+/* One run: a tick, a cross or a dash, so that colour is never the only sign. */
+.run-chip {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: none;
+  font: 600 12px/1 var(--font);
+}
+
+.run-passed {
+  border-color: transparent;
+  background: var(--added-bg);
+  color: var(--added-ink);
+}
+
+.run-failed {
+  border-color: transparent;
+  background: var(--removed-bg);
+  color: var(--removed-ink);
+}
+
+.run-running::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--seg-now);
+}
+
+.run-ahead {
+  border-style: dashed;
+  background: none;
+}
+
+.run-actions .hint {
+  flex: 1 1 auto;
+  margin: 0;
+  align-self: center;
+}
+
+@media (max-width: 760px) {
+  .trial-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .trial-row .trial-words {
+    grid-column: 1 / -1;
+  }
+  .trial-table thead {
+    display: none;
+  }
+  .trial-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--line);
+  }
+  .trial-table tr:last-child {
+    border-bottom: none;
+  }
+  table.trial-table td {
+    border-bottom: none;
+  }
+  .trial-table .task-prompt {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+  .trial-side {
+    display: block;
+    margin-bottom: 4px;
+  }
 }
 
 /* ---------------------------- Today's queue, keys, held decisions, the command list */

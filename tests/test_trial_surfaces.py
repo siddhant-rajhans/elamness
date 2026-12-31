@@ -131,8 +131,11 @@ def test_a_trial_can_be_stopped_from_the_terminal(
 
 def test_the_api_of_trials(daemon: Running, elam: Elam, repo: Path, past: str, tidy: str) -> None:
     client = daemon.client
+    skill(repo / ".claude" / "skills", name="neat")
     found = client.request("GET", "/v1/past-tasks", params={"cwd": str(repo)})
     assert found["folder"] == str(repo) and found["others"] == {}
+    neat = {"harness": "mock", "name": "neat", "description": "Tidies code"}
+    assert [one for one in found["skills"] if one["harness"] == "mock"] == [neat]
     [task] = found["tasks"]
     assert (task["session_id"], task["solved"], task["tries"]) == (past, True, 2)
     with pytest.raises(CliError, match="give cwd"):
@@ -160,6 +163,7 @@ def test_the_api_of_trials(daemon: Running, elam: Elam, repo: Path, past: str, t
     assert {run["status"] for run in trial["runs"]} == {"finished"}
     listed = client.request("GET", "/v1/trials")["trials"]
     assert [one["id"] for one in listed] == [trial_id] and "runs" not in listed[0]
+    assert client.request("GET", "/v1/trials", params={"at_work": 1})["trials"] == []
     # A list of the newest leaves the runs out, and its total does too; the whole log has them.
     newest = client.request("GET", "/v1/sessions", params={"newest": 50})
     assert len(newest["sessions"]) == newest["total"] == 2

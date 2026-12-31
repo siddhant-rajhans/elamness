@@ -541,11 +541,13 @@ async def list_past_tasks(request: Request) -> JSONResponse:
     cwd = request.query_params.get("cwd")
     if not cwd:
         raise ElamError("give cwd, the folder the tasks were in")
-    return _ok(_core(request).trials.candidates(cwd))
+    return _ok(await _core(request).trials.candidates(cwd))
 
 
 async def list_trials(request: Request) -> JSONResponse:
-    return _ok({"trials": _core(request).trials.listed()})
+    """Every trial, the newest first. With `at_work=1`, those that go on without anyone."""
+    at_work = request.query_params.get("at_work") == "1"
+    return _ok({"trials": _core(request).trials.listed(at_work=at_work)})
 
 
 async def create_trial(request: Request) -> JSONResponse:

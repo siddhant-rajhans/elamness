@@ -99,7 +99,7 @@ def read(given: Path | str) -> Skill:
     except OSError as exc:
         raise ElamError(f"the skill cannot be read: {exc}") from None
     fields, body = _fields(text)
-    if _said(fields, BY_HAND).lower() in ("true", "yes", "on"):
+    if _by_hand(fields):
         raise ElamError(
             f"only a person can start this skill ({BY_HAND} is set in its {SKILL_FILE}), so an "
             "agent never opens it and there is nothing to try"
@@ -109,15 +109,10 @@ def read(given: Path | str) -> Skill:
         raise ElamError(
             f"{name!r} is not a name for a skill: letters, digits and dashes, 64 at most"
         )
-    described = _said(fields, "description") or next(
-        (line.strip() for line in body.splitlines() if line.strip()), ""
-    )
-    if len(described) > DESCRIPTION_SHOWN:
-        described = described[: DESCRIPTION_SHOWN - 3] + "..."
     dropped = [name for name in GRANTING if any(_plain(key) == name for key, _ in fields)]
     return Skill(
         name=name,
-        description=described,
+        description=_described(fields, body),
         source=folder,
         digest=digest,
         files=tuple(files),
@@ -158,6 +153,25 @@ def installed(name: str, folders: Iterable[Path]) -> Path | None:
             if name in (named, found.parent.name):
                 return found.parent
     return None
+
+
+def listed(folders: Iterable[Path]) -> Iterator[tuple[str, str]]:
+    """The name and description of each skill in the folders where an agent looks for skills,
+    of those it may open by itself. One that cannot be read is left out, and where two have one
+    name, the first is the one `installed` finds."""
+    seen: set[str] = set()
+    for folder in folders:
+        for found in sorted(folder.glob(f"*/{SKILL_FILE}")):
+            try:
+                if found.stat().st_size > MAX_TEXT:
+                    continue
+                fields, body = _fields(found.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, ElamError):
+                continue
+            name = _said(fields, "name") or found.parent.name
+            if name not in seen and _NAME.fullmatch(name) and not _by_hand(fields):
+                seen.add(name)
+                yield name, _described(fields, body)
 
 
 def digest_of(folder: Path) -> str | None:
@@ -280,6 +294,18 @@ def _said(fields: Fields, name: str) -> str:
                 return words[1:-1]
             return words if words[:1] in ("'", '"') else words.partition(" #")[0]
     return ""
+
+
+def _by_hand(fields: Fields) -> bool:
+    return _said(fields, BY_HAND).lower() in ("true", "yes", "on")
+
+
+def _described(fields: Fields, body: str) -> str:
+    """What it says it is for, or else its first line."""
+    said = _said(fields, "description") or next(
+        (line.strip() for line in body.splitlines() if line.strip()), ""
+    )
+    return said if len(said) <= DESCRIPTION_SHOWN else said[: DESCRIPTION_SHOWN - 3] + "..."
 
 
 def _without(fields: Fields, body: str) -> str:
