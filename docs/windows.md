@@ -6,24 +6,24 @@ A few tests are skipped there: those about things Windows does not have, such as
 
 ## Install
 
-**Today, with the package.** You need [uv](https://docs.astral.sh/uv/), Git for Windows and an agent. In PowerShell:
+**With the installer.** It brings the app, a Python of its own with Elamness in it, and the sandbox for checks. The [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.4) has one for Intel and AMD processors, `Elamness_0.1.4_x64-setup.exe`, and one for ARM processors, `Elamness_0.1.4_arm64-setup.exe`. It asks for no administrator, and installs in `%LOCALAPPDATA%\Programs\Elamness`.
 
-```powershell
-uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.3/elamness-0.1.3-py3-none-any.whl
-elam daemon --allow-root $HOME\code
-```
-
-Leave it running, and run `elam open` in a second window. It has no sandbox for checks until you build one ([below](#checks-and-their-sandbox)); without it a check is refused unless you ask for no sandbox. `elam demo` shows a free demo run and needs no agent.
-
-**With the installer, in a later release.** It is built and was tried on a Windows 11 PC, but the one for this version is not in the release yet. It brings the app, a Python of its own with Elamness in it, and the sandbox for checks. It is for 64-bit PCs with an Intel or AMD processor. It asks for no administrator, and installs in `%LOCALAPPDATA%\Programs\Elamness`.
-
-1. Run `Elamness_..._x64-setup.exe`. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. Where Smart App Control is on, Windows does not run it at all; leave that on, and wait for a signed one.
+1. Run it. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. Where Smart App Control is on, Windows does not run it at all; leave that on, and wait for a signed one.
 2. Open Elamness from the Start menu. It starts the daemon by itself, and shows what a first run still needs.
 3. Without Git, press **Install Git**. Elamness fetches the installer from Git for Windows' own releases on GitHub, and runs it only if its SHA-256 is the one written in [setup.py](../src/elamness/setup.py). If you are an administrator, Windows asks you first, and Git is then there for everyone on the computer. Any other account gets it for itself alone.
 4. Install Claude Code with the line shown there, start it once and sign in, then press **Check again**. Nothing needs a restart. Codex works too, once its sandbox is set up ([Codex](#codex)).
 5. **Try a free demo run** needs no agent: the built-in one changes one line in a practice project of its own, for you to accept or send back.
 
 In a terminal, `elam` is `%LOCALAPPDATA%\Programs\Elamness\elam.cmd`; the installer does not change your `PATH`. The app lets agents run in any folder inside your home folder.
+
+**With the package.** You need [uv](https://docs.astral.sh/uv/), Git for Windows and an agent. In PowerShell:
+
+```powershell
+uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.4/elamness-0.1.4-py3-none-any.whl
+elam daemon --allow-root $HOME\code
+```
+
+Leave it running, and run `elam open` in a second window. It has no sandbox for checks until you build one ([below](#checks-and-their-sandbox)); without it a check is refused unless you ask for no sandbox. `elam demo` shows a free demo run and needs no agent.
 
 **To build the installer:** `python tools/build_mxc.py`, `uv run --no-project python tools/build_runtime.py desktop/src-tauri/runtime`, then in `desktop`, `npm ci` and `npx tauri build --config src-tauri/with-runtime.json`. `python tools/try_installer.py` then installs it, uses it, installs it over itself while it runs and removes it. That trial passed from start to end on a Windows 11 PC on 30 December 2026. CI does the same when a commit asks for it, on Windows Server 2025 (x64) and Windows 11 (ARM), and has Elamness install Git there too. It passed on both on 31 December 2026.
 
@@ -68,7 +68,7 @@ Why not the others:
 
 ## Not done
 
-- Signing the installer, one for ARM processors in the release, and updates from inside the app.
+- Signing the installers, and updates from inside the app.
 - Pressing **Install Git** where Windows asks an administrator first. CI's accounts have those rights from the start, so Windows does not ask there.
 - A run of either agent on a real model. For Claude Code, the form of a Windows path in its rules (`//c/Users/...`), and that the hook behind a one-time approval is started without a shell, are from its documentation.
 

@@ -33,11 +33,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: uv build --wheel -o dist
-      - run: uv run --no-project python tools/try_install.py dist/elamness-0.1.3-py3-none-any.whl
+      - run: uv run --no-project python tools/try_install.py dist/elamness-0.1.4-py3-none-any.whl
       - name: As a service, the way docs/running.md says
         shell: bash
         run: |
-          uv tool install dist/elamness-0.1.3-py3-none-any.whl
+          uv tool install dist/elamness-0.1.4-py3-none-any.whl
           export PATH="$(uv tool dir --bin | tr '\\' '/' | sed -E 's|^([A-Za-z]):|/\1|'):$PATH"
           if [ "$RUNNER_OS" = Linux ]; then
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"

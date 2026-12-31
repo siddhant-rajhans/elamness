@@ -605,7 +605,10 @@ def install_hint(info: SandboxInfo) -> str | None:
     if info.kind == KIND_SEATBELT:
         return "sandbox-exec ships with macOS; check that it runs: sandbox-exec -h"
     if info.kind == KIND_MXC and info.version is None:
-        return "build it with tools/build_mxc.py; see docs/windows.md"
+        return (
+            "the installer for Windows brings it, or build it with tools/build_mxc.py; "
+            "see docs/windows.md"
+        )
     if info.kind == KIND_MXC:
         return (
             "it needs Windows 11 24H2 with the updates of August 2026 or later, and a build "

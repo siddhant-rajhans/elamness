@@ -2,8 +2,10 @@
 
 What changed, newest first. Elamness is early: the API and the event fields may still change from one version to the next, though logs written by older versions keep replaying.
 
-## Not released yet
+## 0.1.4, 31 December 2026
 
+- **The installer for Windows 11 is in the release,** for Intel and AMD processors and for ARM ones. It brings the app, a Python of its own and the sandbox for checks, and needs no administrator. It is not signed yet, so Windows warns before it runs; [docs/windows.md](docs/windows.md#install) has the steps.
+- The app for Linux is in the release for ARM processors too, as a `.deb`.
 - **The free demo shows its check on every system.** It left the check out on Windows, and where Linux keeps bubblewrap from starting, as Ubuntu 24.04 does. There the check runs without a sandbox now, and the demo says so: all it runs is what Elamness wrote. Checks in your own projects are refused there as before, unless you ask for them.
 - Where bubblewrap is installed and cannot start, Elamness says what to do about it. On Ubuntu 24.04 that is [three commands](docs/quickstart.md#ubuntu-2404-and-containers).
 - `elam land` says what to type when git has no name and email on this computer yet. It showed the start of git's own message, which broke off before the commands.

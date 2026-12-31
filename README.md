@@ -33,7 +33,7 @@ A finished run waiting for review, from a real Elamness run with a scripted mode
 You need Git and [uv](https://docs.astral.sh/uv/), and Claude Code or the Codex CLI, installed and signed in the way you normally use it.
 
 ```bash
-uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.3/elamness-0.1.3-py3-none-any.whl
+uv tool install https://github.com/siddhant-rajhans/elamness/releases/download/v0.1.4/elamness-0.1.4-py3-none-any.whl
 elam daemon --allow-root ~/code     # agents may run only under ~/code; leave it running
 ```
 
@@ -41,11 +41,11 @@ Give `--allow-root` the folder your projects are in; in PowerShell, `$HOME\code`
 
 **To update,** stop the daemon with `elam stop`, install the newer file the same way and start the daemon again. What is open in the inbox stays. While an agent is at work `elam stop` changes nothing and says so; `elam stop --now` interrupts it, and approving its item in the inbox resumes it.
 
-**On a Mac with Apple silicon** the same screen also comes as an app: `Elamness_0.1.3_aarch64.dmg` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.3). Install the package above first; the app starts it. The app is not notarized by Apple yet, so after a download macOS stops its first start: allow it under System Settings, Privacy & Security, with **Open Anyway**.
+**On a Mac with Apple silicon** the same screen also comes as an app: `Elamness_0.1.4_aarch64.dmg` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.4). Install the package above first; the app starts it. The app is not notarized by Apple yet, so after a download macOS stops its first start: allow it under System Settings, Privacy & Security, with **Open Anyway**.
 
-**On Linux** checks run in bubblewrap: `sudo apt install bubblewrap`. Ubuntu 24.04 needs [three commands](docs/quickstart.md#ubuntu-2404-and-containers) for it. For x86-64 the release has the app as a `.deb` and an AppImage. The [desktop guide](desktop/README.md) says how it works with the daemon.
+**On Linux** checks run in bubblewrap: `sudo apt install bubblewrap`. Ubuntu 24.04 needs [three commands](docs/quickstart.md#ubuntu-2404-and-containers) for it. The release has the app as a `.deb` for Intel and AMD (`amd64`) and for ARM (`arm64`), and as an AppImage for Intel and AMD. The [desktop guide](desktop/README.md) says how it works with the daemon.
 
-**On Windows 11** the commands above work in PowerShell, with Git for Windows. An installer that brings the app and the sandbox for checks too is built and follows in a later release; [docs/windows.md](docs/windows.md#install) says what works there today.
+**On Windows 11** an installer brings everything Elamness needs: the app, a Python of its own and the sandbox for checks. It is `Elamness_0.1.4_x64-setup.exe` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.4), or `Elamness_0.1.4_arm64-setup.exe` for an ARM processor, and its first page helps with Git and Claude Code. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. The commands above work in PowerShell too, with Git for Windows. [docs/windows.md](docs/windows.md#install) has both ways.
 
 **From source,** with Python 3.11 or newer:
 
@@ -84,7 +84,7 @@ uv run elam run claude -C ~/code/some-project "explain what this repository does
 - **Landing accepted work, one at a time per repository.** `elam land SESSION` puts the work you accepted in a workspace onto a branch of your own repository as one commit, after the conversation's check passed on the merged result. It lands what you accepted, not the folder as it is now. When your branch moved on, it merges without a checkout; a conflict comes back to you with the paths. Your checkout changes only by git's own fast-forward, and your uncommitted changes stay. Landings of one repository wait their turn. Nothing is pushed.
 - **A scorecard per repository.** `elam score` counts, from the log, which agent and model you accepted work from, how its checks went, what it cost and how often each judge agreed with you. A task given to several agents counts every attempt it scheduled, started or not, and puts each pair of agents head to head. Counts, never percentages. The New run form shows the same counts for the folder you choose, without choosing for you.
 - **Watching a run for you.** A run that repeats the same call with the same result is flagged on Today and on its page; a running lane says what the agent is waiting on and how long it has been quiet. Nothing is stopped for either. The daemon keeps the computer from idle sleep while anything runs.
-- **A desktop app.** The same screen in a window of its own, with what needs you counted beside the clock, for macOS, Windows and Linux. The release has it for Macs with Apple silicon, and as a `.deb` and an AppImage for Linux on Intel and AMD; the one for Windows follows. See [desktop/README.md](desktop/README.md).
+- **A desktop app.** The same screen in a window of its own, with what needs you counted beside the clock, for macOS, Windows and Linux. The release has it for Macs with Apple silicon, for Windows 11, and for Linux as a `.deb` and an AppImage. See [desktop/README.md](desktop/README.md).
 - **One local API.** Everything goes through a token-guarded HTTP API on the loopback interface. `elam` and the web screen are its clients.
 
 ## What it changes, measured
