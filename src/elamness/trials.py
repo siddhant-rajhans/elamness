@@ -421,7 +421,7 @@ class TrialManager:
         finally:
             fetched = self._fetched.pop(trial.id, None)
             if fetched is not None:
-                await asyncio.to_thread(sandbox.remove_scratch, [fetched])
+                await self._to_its_end(sandbox.remove_scratch, [fetched])
 
     def _on_event(self, _event: Event) -> None:
         """Something happened: wake the drivers, once for all that happens in one go. Safe from
@@ -450,6 +450,19 @@ class TrialManager:
         self._beside.add(task)
         task.add_done_callback(self._beside.discard)
         return task
+
+    async def _to_its_end(self, work: Callable[..., Any], *args: Any) -> Any:
+        """Do it in a thread, and be here until it is done even when this is called off. A
+        thread cannot be stopped: what it still writes would come after its folder was deleted,
+        and a deletion nobody waits for could be going on when that is taken to be over."""
+        task = self._later(asyncio.to_thread(work, *args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await asyncio.wait([task])
+            if not task.cancelled():
+                task.exception()  # nobody asks for it any more
+            raise
 
     # ------------------------------------------------------------- preparing
 
@@ -502,7 +515,7 @@ class TrialManager:
                 # With the tests that its work came with, the same check may tell.
                 kept = self._tests_of(trial, task)
                 async with self._sessions.gate.using():
-                    tests = await asyncio.to_thread(
+                    tests = await self._to_its_end(
                         pasttasks.save_tests, task, self._paths.objects, kept
                     )
                 if tests:
@@ -536,7 +549,7 @@ class TrialManager:
             ready = time.monotonic() - began
             if tests:
                 kept = self._tests_of(trial, task)
-                await asyncio.to_thread(pasttasks.put_tests, kept, tests, copy.top)
+                await self._to_its_end(pasttasks.put_tests, kept, tests, copy.top)
             async with self._sessions.check_place(of_a_trial=True):
                 there = sandbox.protected_present(copy.cwd)
                 result = await self._sessions.run_command(setup, copy.cwd)
@@ -554,6 +567,7 @@ class TrialManager:
             "ready_seconds": round(ready, 3),
             "number": number,
             "lacked": (lacked or [])[:5],
+            "said": None if outcome == checking.PASS else _what_it_said(result.output),
             "output": checking.tail(result.output, OUTPUT_KEPT),
         }
 
@@ -567,7 +581,7 @@ class TrialManager:
         finally:
             try:
                 if place.name not in self._places_of_runs():
-                    await asyncio.to_thread(system.remove_tree, place)
+                    await self._to_its_end(system.remove_tree, place)
             finally:
                 self._using.discard(place.name)
 
@@ -584,11 +598,11 @@ class TrialManager:
             return copy
 
         async with self._sessions.gate.using():
-            copy = await asyncio.to_thread(write)
+            copy: pasttasks.Copy = await self._to_its_end(write)
         if trial.setup:
             asked = {"command": trial.setup, "timeout": SETUP_SECONDS, "network": True}
             if trial.id not in self._fetched:
-                self._fetched[trial.id] = await asyncio.to_thread(sandbox.make_scratch)
+                self._fetched[trial.id] = sandbox.make_scratch()
             done = await self._sessions.run_command(asked, copy.cwd, self._fetched[trial.id])
             if done.exit_code != 0:
                 said = short(checking.tail(done.output, OUTPUT_KEPT), 300)
@@ -700,7 +714,7 @@ class TrialManager:
             async with self._a_place() as place:
                 copy = await self._copy(trial, task, task["tree"], place)
                 if side == WITH and not trial.installed:
-                    await asyncio.to_thread(pasttasks.give, copy, task, source, places)
+                    await self._to_its_end(pasttasks.give, copy, task, source, places)
                 put = functools.partial(pasttasks.put_tests, kept, tests or (), copy.top)
                 while not self._room(itself=1):
                     await self._next()
@@ -802,6 +816,8 @@ class TrialManager:
     def _pause(self, trial: TrialView, answer: Answer) -> None:
         """Wait, for the time the answer names or for the person: when it names none, or when
         going on by itself led nowhere several times."""
+        if answer.over_usd is not None:  # runs that were under way have ended since
+            answer = self._too_dear(trial) or answer
         until = answer.until if trial.goes < MAX_GOES else None
         item_id = new_id("inb")
         self._store.append(
@@ -860,7 +876,13 @@ class TrialManager:
                 with contextlib.suppress(ElamError):  # it ended by itself meanwhile
                     self._sessions.cancel(session.id, by=TRIAL_ENDED)
                 self._later(self._strip(session))
-        self._later(asyncio.to_thread(system.remove_tree, self._paths.trials / trial.id))
+        self._later(self._forget(trial, driver))
+
+    async def _forget(self, trial: TrialView, driver: asyncio.Task[Any] | None) -> None:
+        """Delete what was kept for a trial that is over, once nothing is at work on it."""
+        if driver is not None:
+            await asyncio.wait([driver])
+        await asyncio.to_thread(system.remove_tree, self._paths.trials / trial.id)
 
     def _open_item(self, trial: TrialView, item_id: str) -> None:
         self._close_items(trial, SUPERSEDED, "system")
@@ -1082,12 +1104,27 @@ def _own_rules(task: Mapping[str, Any], harness: str) -> list[str]:
 def _fails_there(after: Mapping[str, Any]) -> str:
     """Why a task cannot be used whose check fails on the very work that passed."""
     why = "its check fails in a clean copy even on the work that passed then"
+    if after["said"]:
+        why += f": {after['said']}"
     if after["lacked"]:
         why += (
             f". A copy lacks what git ignores, such as {', '.join(after['lacked'][:3])}: try "
             "again with the setup command that installs it (--setup)"
         )
     return why
+
+
+# "ImportError: No module named six", "error TS2307: Cannot find module", "error[E0432]: ...".
+_SAYS_WHY = re.compile(r"error(\[\w+\]| \w+)?:\s+\S", re.IGNORECASE)
+
+
+def _what_it_said(output: str) -> str:
+    """The line that says the most about why a command failed: the first that names an error and
+    says what it is, or that speaks of one and is not a heading, or else the last."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    told = [line for line in lines if _SAYS_WHY.search(line)]
+    told += [line for line in lines if "error" in line.casefold() and line != line.upper()]
+    return short([*told, *lines[-1:], ""][0], 200).rstrip(".")
 
 
 # ------------------------------------------------------------------ the skill

@@ -11,6 +11,8 @@ import dataclasses
 import itertools
 import os
 import shlex
+import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,7 +25,17 @@ from test_sessions import until
 from test_skills import skill
 from test_tasks import settle
 
-from elamness import copies, insights, pasttasks, sandbox, scorecard, trials, usage, words
+from elamness import (
+    copies,
+    insights,
+    pasttasks,
+    sandbox,
+    scorecard,
+    system,
+    trials,
+    usage,
+    words,
+)
 from elamness import events as ev
 from elamness.agents.base import Launch, RunRequest, SkillPlaces
 from elamness.agents.mock import MockAdapter
@@ -310,6 +322,38 @@ async def test_a_task_that_was_never_solved_can_be_used_and_says_so(
     assert "its check never passed then" in bench.said(trial)
 
 
+@pytest.mark.parametrize(
+    ("output", "said"),
+    [
+        (
+            "node:internal/modules/cjs/loader:1522\n  throw err;\n  ^\n\n"
+            "Error: Cannot find module 'left-pad'\nRequire stack:\n"
+            "    at x (node:internal/y:1)\n}\n\nNode.js v24.24.0\n",
+            "Error: Cannot find module 'left-pad'",
+        ),
+        (
+            "=========== ERRORS ===========\n_____ ERROR collecting test_a.py _____\n"
+            "E   ModuleNotFoundError: No module named 'six'\n1 error in 0.05s\n",
+            "E ModuleNotFoundError: No module named 'six'",
+        ),
+        ("src/a.ts(1,8): error TS2307: Cannot find module 'x'.\n", None),
+        ("error[E0432]: unresolved import `x`\n --> src/a.rs:1:5\n", None),
+        (
+            "npm error code ENOTCACHED\nnpm error A complete log can be found in: /x\n",
+            "npm error code ENOTCACHED",
+        ),
+        (
+            "> shop@1.0.0 test\n> jest\n\nsh: jest: command not found\n",
+            "sh: jest: command not found",
+        ),
+        ("\n", ""),
+    ],
+)
+def test_the_line_that_says_why_a_check_failed(output: str, said: str | None) -> None:
+    line = output.splitlines()[0].rstrip(".") if said is None else said
+    assert trials._what_it_said(output) == line
+
+
 async def test_a_task_whose_check_fails_even_on_the_work_that_passed(
     make_bench: Callable[..., Bench], repo: Path
 ) -> None:
@@ -329,6 +373,17 @@ async def test_a_task_whose_check_fails_even_on_the_work_that_passed(
     failed = await bench.begin(setup="echo no such package; exit 1")
     assert failed.status == "impossible"
     assert failed.why and "failed in a fresh copy: no such package" in failed.why
+
+    # What the check said comes first: it may be something else that is missing.
+    long = "yes all is well | head -200"
+    unlucky = f"test -f installed/lib || {{ echo Error: no lib.; {long}; exit 1; }}"
+    await bench.did("!write done.txt yes\nagain", check=f"test -f done.txt && {unlucky}")
+    trial = await bench.begin(tasks=1)
+    assert trial.tasks[0]["why"] == (
+        "its check fails in a clean copy even on the work that passed then: Error: no lib. "
+        "A copy lacks what git ignores, such as installed/: try again with the setup command "
+        "that installs it (--setup)"
+    )
 
 
 async def test_what_one_copy_fetched_is_there_for_the_next(
@@ -715,7 +770,9 @@ async def test_a_run_that_takes_far_too_long_has_failed(
     assert trial.status == "finished"
     assert "it ran out of time" in [run["why"] for run in trial.runs]
     assert bench.outcomes(trial, "with").count("failed") == 1
-    assert (trial.result or {})["early"], "3 of 4 against none would not count either"
+    # 3 of 4 against none does not count. Whether it ends early for that depends on how many of
+    # the others were over by then.
+    assert (trial.result or {})["word"] == "no_difference"
 
 
 # ----------------------------------------------------------------- stopping it
@@ -728,18 +785,49 @@ async def test_no_run_starts_for_a_trial_that_was_stopped_as_it_was_ready(
     await bench.did()
     trial = await bench.begin()
     manager = bench.core.trials
-    room = manager._room
+    room, remove = manager._room, system.remove_tree
 
     def stopped_meanwhile(itself: int = 0) -> bool:
         if itself and trial.open:
             manager.cancel(trial.id)
         return room(itself)
 
+    def slowly(path: Path) -> None:
+        time.sleep(0.2)
+        remove(path)
+
     monkeypatch.setattr(manager, "_room", stopped_meanwhile)
+    monkeypatch.setattr(system, "remove_tree", slowly)
     await bench.go(trial)
     assert (trial.status, trial.runs) == ("cancelled", [])
     assert not bench.core.state.active_sessions()
     assert not list(bench.core.paths.workspaces.glob("cp_*"))
+    assert not list(bench.core.paths.trials.iterdir())
+
+
+async def test_a_copy_that_was_being_written_when_the_trial_was_stopped_is_deleted(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = make_bench()
+    await bench.did()
+    make, began, ended = pasttasks.make, threading.Event(), threading.Event()
+
+    def slowly(task: Any, tree: str, objects: Path, place: Path) -> pasttasks.Copy:
+        began.set()
+        time.sleep(0.3)  # and it goes on after the trial is over: a thread cannot be stopped
+        try:
+            return make(task, tree, objects, place)
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(pasttasks, "make", slowly)
+    trial_id = await bench.core.trials.create(cwd=bench.repo, skill=bench.skill())
+    await until(began.is_set)
+    bench.core.trials.cancel(trial_id)
+    await bench.rest(bench.core.state.trials[trial_id])
+    assert ended.is_set(), "it is waited for"
+    assert not list(bench.core.paths.workspaces.glob("cp_*"))
+    assert not list(bench.core.paths.trials.iterdir())
 
 
 async def test_a_trial_that_is_stopped_says_what_there_is_and_no_verdict(
