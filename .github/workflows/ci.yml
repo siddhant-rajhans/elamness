@@ -20,7 +20,7 @@ jobs:
   test:
     name: ${{ matrix.os }}, python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30 # the one with macOS takes about 15
     strategy:
       fail-fast: false
       matrix:
