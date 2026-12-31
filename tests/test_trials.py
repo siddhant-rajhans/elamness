@@ -671,6 +671,27 @@ async def test_a_run_that_takes_far_too_long_has_failed(
 # ----------------------------------------------------------------- stopping it
 
 
+async def test_no_run_starts_for_a_trial_that_was_stopped_as_it_was_ready(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = make_bench()
+    await bench.did()
+    trial = await bench.begin()
+    manager = bench.core.trials
+    room = manager._room
+
+    def stopped_meanwhile(itself: int = 0) -> bool:
+        if itself and trial.open:
+            manager.cancel(trial.id)
+        return room(itself)
+
+    monkeypatch.setattr(manager, "_room", stopped_meanwhile)
+    await bench.go(trial)
+    assert (trial.status, trial.runs) == ("cancelled", [])
+    assert not bench.core.state.active_sessions()
+    assert not list(bench.core.paths.workspaces.glob("cp_*"))
+
+
 async def test_a_trial_that_is_stopped_says_what_there_is_and_no_verdict(
     make_bench: Callable[..., Bench],
 ) -> None:

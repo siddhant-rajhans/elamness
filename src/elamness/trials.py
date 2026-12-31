@@ -690,6 +690,8 @@ class TrialManager:
                 put = functools.partial(pasttasks.put_tests, kept, tests or (), copy.top)
                 while not self._room(itself=1):
                     await self._next()
+                if trial.status != RUNNING:  # it was ended while this copy was made
+                    return None
                 own = [expand(r, copy.top.resolve()) for r in _own_rules(task, trial.harness)]
                 session_id = self._sessions.start(
                     harness=trial.harness,
