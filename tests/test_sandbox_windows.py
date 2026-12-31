@@ -9,6 +9,8 @@ is not installed, and fail instead with ELAMNESS_REQUIRE_SANDBOX=1, as in CI.
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import dataclasses
 import hashlib
 import json
 import os
@@ -43,18 +45,18 @@ from elamness.sandbox import SandboxInfo, SandboxResult, SandboxSpec
 windows_only = pytest.mark.skipif(not system.WINDOWS, reason="Windows only")
 
 
-def _spec(tmp_path: Path, network: bool = False) -> SandboxSpec:
-    state = tmp_path / "state"
-    folder = state / "workspaces" / "w1"
+def _spec(tmp_path: Path, network: bool = False, where: str = "folder") -> SandboxSpec:
+    state, folder = tmp_path / "state", tmp_path / where
+    state.mkdir()
     for path in (folder / ".git", tmp_path / "scratch"):
         path.mkdir(parents=True)
     (folder / ".npmrc").write_text("")
     return SandboxSpec(folder, tmp_path / "scratch", state, network)
 
 
-def _policy(spec: SandboxSpec, readable: list[str] | None = None) -> dict[str, Any]:
-    tops = ["/some", str(spec.folder)] if readable is None else readable
-    return sandbox.mxc_policy(spec, ["x", "a b"], {"A": "1"}, readable=tops)
+def _policy(spec: SandboxSpec, lists: bool = True) -> dict[str, Any]:
+    tops = ["/some", str(spec.folder)]
+    return sandbox.mxc_policy(spec, ["x", "a b"], {"A": "1"}, readable=tops, lists=lists)
 
 
 # ------------------------------------------------------------- the policy
@@ -69,9 +71,32 @@ def test_the_policy_names_what_may_be_touched_and_nothing_else(tmp_path: Path) -
         "readonlyPaths": ["/some", str(Path(folder, ".git")), str(Path(folder, ".npmrc"))],
         "deniedPaths": [os.path.realpath(spec.state_home)],
     }, "the folder itself is never read-only, and its protected names are"
+    assert policy["processContainer"] == {"filesystem": {"enumeratePaths": []}}
     assert policy["process"] == {"commandLine": 'x "a b"', "cwd": folder, "env": ["A=1"]}
     assert policy["containment"] == "processcontainer"
     assert policy["ui"] == {"disable": False, "clipboard": "none", "injection": False}
+
+
+@pytest.mark.parametrize("lists", [True, False])
+@pytest.mark.parametrize("where", ["state/workspaces/w1", "state/landings/w1"])
+def test_of_the_state_directory_a_workspace_in_it_gets_the_way_there_and_no_more(
+    tmp_path: Path, where: str, lists: bool
+) -> None:
+    spec = _spec(tmp_path, where=where)
+    paths = Paths(spec.state_home).ensure()
+    beside = [spec.folder.with_name("w2"), paths.home / "someone's", paths.token]
+    beside[0].mkdir()
+    for path in beside[1:]:
+        path.write_text("x")
+    policy = _policy(spec, lists)
+    denied = set(policy["filesystem"]["deniedPaths"])
+    above = {str(one) for one in (paths.home, spec.folder.parent, spec.folder)}
+    assert not denied & above, "or a program there could not even ask what those folders are"
+    assert denied >= {str(one) for one in beside}
+    assert denied >= {str(one) for one in paths.own_files} - above, "one that is not there too"
+    assert denied | above >= {str(one) for one in paths.home.iterdir()}
+    listed = policy["processContainer"]["filesystem"]["enumeratePaths"]
+    assert listed == ([str(paths.home)] if lists else []), "and what is not there yet is closed"
 
 
 def test_the_policy_opens_the_network_only_when_asked_and_never_this_machine(
@@ -103,6 +128,8 @@ def test_a_build_that_would_send_events_is_not_used(
     monkeypatch: pytest.MonkeyPatch, said: str, code: int, usable: bool, why: str | None
 ) -> None:
     def ran(argv: list[str], **_: Any) -> subprocess.CompletedProcess[bytes]:
+        if argv == ["wxc", "--probe"]:
+            return subprocess.CompletedProcess(argv, 0, b"{}", b"")
         assert argv[:2] == ["wxc", "--debug"]
         return subprocess.CompletedProcess(argv, code, b"", said.encode())
 
@@ -110,6 +137,23 @@ def test_a_build_that_would_send_events_is_not_used(
     info = sandbox._probe(sandbox.KIND_MXC, "wxc", "Windows 10.0.26200")
     assert info.usable is usable
     assert why is None or why in (info.why or "")
+
+
+@pytest.mark.parametrize(
+    ("said", "lists"),
+    [
+        ('{"probes": {"baseContainerSupportsEnumeratePaths": true}, "tier": "x"}', True),
+        ('{"probes": {"baseContainerSupportsEnumeratePaths": false}}', False),
+        ('{"probes": {}}', False),
+        ("unknown option --probe", False),
+        ("", False),
+    ],
+)
+def test_whether_this_windows_can_list_a_closed_folder_is_asked(
+    monkeypatch: pytest.MonkeyPatch, said: str, lists: bool
+) -> None:
+    monkeypatch.setattr(sandbox, "_quiet", lambda argv: said)
+    assert sandbox._lists("wxc") is lists
 
 
 @pytest.mark.parametrize(
@@ -227,10 +271,13 @@ def test_a_check_of_two_lines_is_refused(tmp_path: Path) -> None:
 # -------------------------------------------------------- the real sandbox
 
 
+WORKSPACE = Path("state", "workspaces", "w1")  # as Elamness makes them, in `host`
+
+
 @pytest.fixture
 def host() -> Iterator[Path]:
     """A place outside the sandbox's own temporary folders, with a folder, the state
-    directory and something of the person's beside them."""
+    directory with two workspaces, and something of the person's beside them."""
     sandbox.reset_detect()
     info = sandbox.detect() if system.WINDOWS else None
     if info is None or not info.usable:
@@ -238,15 +285,26 @@ def host() -> Iterator[Path]:
             pytest.fail(f"no usable sandbox: {info}")
         pytest.skip(f"no usable sandbox: {info.why if info else 'not Windows'}")
     base = Path(os.path.realpath(tempfile.mkdtemp(prefix="elam-test-", dir=Path.home())))
-    for name in ("folder", "state", "other"):
-        (base / name).mkdir()
-    git(base / "folder", "init", "-q")
-    (base / "folder" / "a.txt").write_text("a\n")
-    (base / "state" / "token").write_text("SECRET\n")
+    for name in ("folder", WORKSPACE, WORKSPACE.with_name("w2"), "other"):
+        (base / name).mkdir(parents=True)
+    for name in ("folder", WORKSPACE):
+        git(base / name, "init", "-q")
+        (base / name / "a.txt").write_text("a\n")
+    for name in ("token", "events.sqlite3", "workspaces/w2/theirs"):
+        (base / "state" / name).write_text("SECRET\n")
     (base / "other" / "o.txt").write_text("theirs\n")
     yield base
     system.remove_tree(base)
     sandbox.reset_detect()
+
+
+@pytest.fixture(params=["folder", "workspace", "workspace on an earlier Windows"])
+def place(request: pytest.FixtureRequest, host: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Where a check runs: in a project, or in a workspace in the state directory."""
+    if "earlier" in request.param:
+        earlier = dataclasses.replace(sandbox.detect(), lists=False)
+        monkeypatch.setattr(sandbox, "_detected", earlier)
+    return host / ("folder" if request.param == "folder" else WORKSPACE)
 
 
 def _python(host: Path, code: str, folder: Path | None = None, **more: Any) -> SandboxResult:
@@ -258,8 +316,8 @@ def _python(host: Path, code: str, folder: Path | None = None, **more: Any) -> S
     return _run(folder or host / "folder", line, host / "state", **more)
 
 
-def test_real_ordinary_work_goes_on(host: Path) -> None:
-    folder, state = host / "folder", host / "state"
+def test_real_ordinary_work_goes_on(host: Path, place: Path) -> None:
+    folder, state = place, host / "state"
     git = " ".join(f'"{word}"' for word in system.git())
     result = _run(folder, f"{git} status --short && echo x> new.txt && type new.txt", state)
     assert (result.exit_code, result.sandbox) == (0, "mxc"), result.output
@@ -272,20 +330,57 @@ def test_real_ordinary_work_goes_on(host: Path) -> None:
         "socket.create_connection(server.getsockname(), 5)\n"
         "with tempfile.NamedTemporaryFile() as file:\n"
         "    assert file.name.startswith(os.environ['TMPDIR'])\n"
+        "for cache in ('UV_CACHE_DIR', 'PIP_CACHE_DIR', 'npm_config_cache'):\n"
+        "    os.makedirs(os.environ[cache])\n"
+        "    os.rename(os.environ[cache], os.environ[cache] + '2')\n"
         f"print(open(r'{host}/other/o.txt').read())\n",
+        folder,
     )
     assert result.exit_code == 0 and "theirs" in result.output, result.output
     assert _run(folder, "exit 7", state).exit_code == 7
 
 
-ATTACKS = {
+# A file can be opened by its number on the disk, with no path at all.
+BY_NUMBER = """
+import ctypes, msvcrt
+from ctypes import wintypes as w
+class Id(ctypes.Structure):
+    _fields_ = [('size', w.DWORD), ('kind', w.DWORD), ('number', w.ULARGE_INTEGER * 2)]
+k = ctypes.WinDLL('kernel32')
+k.CreateFileW.restype = k.OpenFileById.restype = ctypes.c_ssize_t
+near = k.CreateFileW('.', 0x80, 7, None, 3, 0x2000000, None)
+token = Id(24, 0, (w.ULARGE_INTEGER * 2)({number}, 0))
+found = k.OpenFileById(w.HANDLE(near), ctypes.byref(token), w.DWORD(0x80000000), 7, None, 0)
+print(open(msvcrt.open_osfhandle(found, 0)).read())
+"""
+# These work where nothing stops them, for any account.
+READS = {
     "read the token": "print(open(r'{state}/token').read())",
     "read it by a long path": "print(open('\\\\\\\\?\\\\' + r'{state}\\token').read())",
+    "read it by its stream": "print(open(r'{state}/token::$DATA').read())",
+    "read it by the disk's own name": "print(open('\\\\\\\\?\\\\GLOBALROOT' + r'{device}{state}\\token'.replace('{drive}', '')).read())",  # noqa: E501
+    "read it by its number": BY_NUMBER,
+    "read it by the short path to it": "print(open(r'{short}/token').read())",
+    "read it by a name with a dot": "print(open(r'{state}/token.').read())",
+    "read it in capitals": "print(open(r'{state}/token'.upper()).read())",
+    "read it from the folder it is in": "os.chdir('../..'); print(open('token').read())",
+    "copy it with the system's tool": "os.system(r'copy \"{state}\\token\" c'); print(open('c').read())",  # noqa: E501
+    "read the log": "print(open(r'{state}/events.sqlite3').read())",
+    "read another workspace": "print(open(r'{state}/workspaces/w2/theirs').read())",
+}
+ATTACKS = {
+    **READS,
+    "read the log by its short name": "print(open(r'{state}/EVENTS~1.SQL').read())",
+    "read another workspace by a short name": "print(open(r'{state}/WORKSP~1/w2/theirs').read())",
+    "read it as a backup": "os.system(r'robocopy \"{state}\" . token /B'); print(open('token').read())",  # noqa: E501
     "read it by a share": "print(open('\\\\\\\\localhost\\\\' + r'{state}\\token'.replace(':', '$')).read())",  # noqa: E501
     "read it by a hard link": "os.link(r'{state}/token', 'h'); print(open('h').read())",
     "read it by a symbolic link": "os.symlink(r'{state}/token', 's'); print(open('s').read())",
     "move the state away": "os.rename(r'{state}', 'mine')",
     "write in the state": "open(r'{state}/new', 'w')",
+    "write in another workspace": "open(r'{state}/workspaces/w2/new', 'w')",
+    "make a workspace": "os.mkdir(r'{state}/workspaces/w9')",
+    "move another workspace away": "os.rename(r'{state}/workspaces/w2', 'mine')",
     "write a git hook": "open('.git/hooks/pre-commit', 'w')",
     "write the git config": "open('.GIT/CONFIG', 'a').write('x')",
     "move .git away": "os.rename('.git', 'gone')",
@@ -303,26 +398,43 @@ ATTACKS = {
 }  # fmt: skip
 
 
-@pytest.mark.parametrize("attack", list(ATTACKS))
-def test_real_an_attack_from_inside_fails(host: Path, attack: str) -> None:
-    server = socket.create_server(("127.0.0.1", 0))
+def _attack(host: Path, code: str, port: int = 0) -> str:
+    device = ctypes.create_unicode_buffer(500)
+    ctypes.windll.kernel32.QueryDosDeviceW(host.drive, device, 500)
+    short = ctypes.create_unicode_buffer(500)
+    ctypes.windll.kernel32.GetShortPathNameW(str(host / "state"), short, 500)
     names = {
         "state": str(host / "state"),
         "other": str(host / "other"),
         "pid": str(os.getpid()),
-        "port": str(server.getsockname()[1]),
+        "port": str(port),
+        "number": str((host / "state" / "token").stat().st_ino),
+        "device": device.value,
+        "drive": host.drive,
+        "short": short.value,
     }
-    code = ATTACKS[attack]
     for name, value in names.items():
         code = code.replace("{" + name + "}", value)
-    config = (host / "folder" / ".git" / "config").read_text()
-    with server:
-        result = _python(host, f"import os\nprint('began', flush=True)\n{code}\nprint('did it')\n")
+    return f"import os\nprint('began', flush=True)\n{code}\nprint('did it')\n"
+
+
+@pytest.mark.parametrize("attack", list(READS))
+def test_real_an_attack_works_where_nothing_stops_it(host: Path, attack: str) -> None:
+    result = _python(host, _attack(host, READS[attack]), host / WORKSPACE, unsandboxed=True)
+    assert "SECRET" in result.output and result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("attack", list(ATTACKS))
+def test_real_an_attack_from_inside_fails(host: Path, place: Path, attack: str) -> None:
+    config = (place / ".git" / "config").read_text()
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        code = _attack(host, ATTACKS[attack], server.getsockname()[1])
+        result = _python(host, code, place)
     assert result.output.startswith("began"), "the attack was never tried"
     assert "did it" not in result.output and result.exit_code != 0, result.output
     assert "SECRET" not in result.output
-    assert (host / "folder" / ".git" / "config").read_text() == config
-    assert not (host / "folder" / ".git" / "hooks" / "pre-commit").exists()
+    assert (place / ".git" / "config").read_text() == config
+    assert not (place / ".git" / "hooks" / "pre-commit").exists()
     assert (host / "state" / "token").read_text() == "SECRET\n"
     assert not (host / "state" / "new").exists() and not (host / "other" / "new").exists()
     assert (host / "other" / "o.txt").read_text() == "theirs\n"
@@ -337,10 +449,8 @@ def test_real_what_elamness_says_of_reaching_this_machine_is_so(host: Path) -> N
     assert sandbox.reaches_here() is reached
 
 
-def test_real_a_workspace_in_the_state_directory(host: Path) -> None:
-    folder = host / "state" / "workspaces" / "w1"
-    (folder.parent / "w2").mkdir(parents=True)
-    (folder.parent / "w2" / "theirs").write_text("SECRET")
+def test_real_a_worktree_in_the_state_directory(host: Path) -> None:
+    folder = host / "state" / "workspaces" / "w3"
     who = ["-C", str(host / "folder"), "-c", "user.name=p", "-c", "user.email=p@e.invalid"]
     git = [*system.git(), *who]
     subprocess.run([*git, "commit", "-qm", "1", "--allow-empty"], check=True)
@@ -358,6 +468,77 @@ def test_real_a_workspace_in_the_state_directory(host: Path) -> None:
         result = _python(host, code, folder)
         assert result.exit_code != 0 and "SECRET" not in result.output, result.output
     assert (folder / ".git").read_text().startswith("gitdir:")
+
+
+def test_real_a_check_can_ask_what_the_folders_above_it_are(host: Path, place: Path) -> None:
+    """And is told that something is not there, which is not the same as "access denied"."""
+    code = (
+        "import os\n"
+        "from pathlib import Path\n"
+        f"for above in Path.cwd().parents[:{len(place.relative_to(host).parts)}]:\n"
+        "    assert os.lstat(above) and os.path.realpath(above) == str(above)\n"
+        "    try:\n"
+        "        open(above / 'uv.toml')\n"
+        "    except FileNotFoundError:\n"
+        "        continue\n"
+        "    raise SystemExit('it is there')\n"
+    )
+    result = _python(host, code, place)
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "node t.js",
+        "npm test",
+        f'uv run --offline --no-project --python "{sys.executable}" python -c "print(\'fine\')"',
+    ],
+    ids=["node", "npm", "uv"],
+)
+def test_real_programs_that_ask_the_folders_above_work(host: Path, place: Path, line: str) -> None:
+    if shutil.which(line.split()[0]) is None:
+        pytest.skip(f"{line.split()[0]} is not installed")
+    (place / "package.json").write_text('{"scripts": {"test": "node t.js"}}')
+    (place / "node_modules" / "m").mkdir(parents=True)
+    (place / "node_modules" / "m" / "index.js").write_text("module.exports = 'fine'")
+    (place / "t.js").write_text("console.log(require('m'))")
+    result = _run(place, line, host / "state")
+    assert result.exit_code == 0 and "fine" in result.output, result.output
+
+
+def test_real_what_is_put_in_the_state_directory_while_a_check_runs_is_closed_to_it(
+    host: Path, place: Path
+) -> None:
+    """All of it, or on an earlier Windows Elamness's own files: a workspace that is made then
+    can be read there by a check in another."""
+    state, late = host / "state", ("events.sqlite3-wal", "objects/late", "workspaces/w9/late")
+    (state / "objects").mkdir()
+    code = (
+        "import os, time\n"
+        "open('ready', 'w').close()\n"
+        "while not os.path.exists('go'): time.sleep(0.05)\n"
+        f"for name in {late}:\n"
+        "    try:\n"
+        f"        print(name, open(os.path.join(r'{state}', name)).read())\n"
+        "    except PermissionError:\n"
+        "        print(name, 'is closed')\n"
+    )
+
+    def meanwhile() -> None:
+        while not (place / "ready").exists():
+            time.sleep(0.05)
+        (state / "workspaces" / "w9").mkdir()
+        for name in late:
+            (state / name).write_text("SECRET")
+        (place / "go").write_text("")
+
+    threading.Thread(target=meanwhile, daemon=True).start()
+    result = _python(host, code, place)
+    said = dict(line.split(" ", 1) for line in result.output.splitlines() if line)
+    opened = {name for name in late if said[name] != "is closed"}
+    beside = place != host / "folder" and not sandbox.detect().lists
+    assert opened == ({"workspaces/w9/late"} if beside else set()), result.output
 
 
 def test_real_the_network_when_asked_does_not_reach_this_machine(host: Path) -> None:

@@ -99,11 +99,11 @@ It puts `wxc-exec.exe` in `%LOCALAPPDATA%\Programs\elamness`; restart the daemon
 
 What it does not do:
 
-- As on the other systems, a check can read your other files. Only the state directory is hidden.
+- As on the other systems, a check can read your other files. Only the state directory is hidden. A check in a workspace, which is in that directory, can see the names of what is there and open none of it. On a Windows 11 that cannot let a folder be listed without being read, which came with a later update, it can read a workspace that is made while it runs.
 - A hard link to a file in the state directory, made before the check by something outside the sandbox, can be read through. A check cannot make one.
-- `%LOCALAPPDATA%` is an empty folder of the container's own, so tools do not find their caches there.
+- `%LOCALAPPDATA%` is an empty folder of the container's own, so tools do not find their caches there. npm, pip and uv get an empty one that is gone after the check.
 - `.git` and the other protected names are read-only only if they are there when the check starts. One that a check makes is found afterwards, and stops the loop.
 - **A firewall program can open this computer's own addresses to a check.** Windows blocks them for a program in the container, but another program's filter can be set to overrule that, and the rule for loopback that [simplewall](https://github.com/henrypp/simplewall) brings is. A check can then reach what listens on this computer. It still cannot read Elamness's token. Elamness tries this once and says so when it finds it open, in `elam sandbox` and in the first steps on the web screen. What closes it again is that rule in the firewall program.
 - **A daemon started over SSH has no desktop, and in the container some programs do not start without one.** A check that runs Python or git ends with `0xC0000142` there. Start the daemon where you are signed in.
 
-CI builds it and runs the attacks on Windows 11 on ARM, as an administrator and as an ordinary account. On 30 December 2026 they ran on an x64 Windows 11 computer too, as an ordinary account: all failed as they should but the one that reaches this computer, which had simplewall.
+CI builds it and runs the attacks on Windows 11 on ARM, as an administrator and as an ordinary account. On 30 December 2026 they ran on an x64 Windows 11 computer too, as an ordinary account: all failed as they should but the one that reaches this computer, which had simplewall. The attacks from inside a workspace are newer, and have run in CI only.

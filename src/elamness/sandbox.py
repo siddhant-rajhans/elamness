@@ -47,6 +47,7 @@ from typing import Any
 
 from . import procs, system
 from .agents.env import child_env
+from .config import Paths
 from .errors import ElamError
 from .protected import PROTECTED_NAMES
 
@@ -75,7 +76,8 @@ READ_CHUNK = 65536
 DEFAULT_MAX_OUTPUT = 20_000
 # The caches in the scratch directory: XDG_CACHE_HOME, and what those package managers are
 # told that do not go by it, or not on every system. Their usual place is the person's own,
-# where a command cannot write: npm then stops, and says that files there belong to root.
+# where a command cannot write: npm then stops, and says that files there belong to root. On
+# Windows the container has one in its stead where nothing can be renamed: uv then stops.
 CACHE = ".cache"
 FETCHERS = {"npm_config_cache": "npm", "PIP_CACHE_DIR": "pip", "UV_CACHE_DIR": "uv"}
 # Characters that could end a quoted path in the macOS profile, or start a new line in
@@ -106,10 +108,11 @@ class SandboxInfo:
     version: str | None
     why: str | None
     program: str | None = None
+    lists: bool = False  # Windows: see `mxc_policy`
 
     def to_dict(self) -> dict[str, Any]:
         found = asdict(self)
-        found.pop("program")
+        del found["program"], found["lists"]
         found["hint"] = install_hint(self)
         return found
 
@@ -391,16 +394,42 @@ def seatbelt_profile(spec: SandboxSpec) -> str:
 # ---------------------------------------------------------------- Windows
 
 
+def _denied(layout: _Layout) -> list[str]:
+    """What is closed so that the command finds nothing of Elamness's.
+
+    That is the whole state directory, unless the folder is a workspace in it. A program there
+    asks each folder above its own about things that need not be there: Node what the folder
+    is, uv for its settings. One that is denied answers with an error where the answer is no,
+    and they stop. So there it is all that lies beside the way down to the workspace, and
+    Elamness's own files by their names, for one that is made while the command runs.
+    """
+    if not _inside(layout.folder, layout.state):
+        return [str(layout.state)]
+    own = Paths(layout.state).own_files
+    denied = {str(path) for path in own if not _inside(layout.folder, path)}
+    above = layout.state
+    for name in layout.folder.relative_to(layout.state).parts:
+        with os.scandir(above) as found:
+            denied |= {one.path for one in found if one.name.casefold() != name.casefold()}
+        above /= name
+    return sorted(denied)
+
+
 def mxc_policy(
     spec: SandboxSpec,
     argv: Sequence[str],
     env: Mapping[str, str],
     readable: Sequence[str] | None = None,
     present: frozenset[str] | None = None,
+    lists: bool = False,
 ) -> dict[str, Any]:
     """The request `wxc-exec` reads. It denies what it does not name, and a path in it
     holds against a wider one around it: a protected name in the writable folder can only
-    be read, and a workspace in the state directory can be used although that is denied.
+    be read, and the state directory cannot be although the folder it is in can.
+
+    `lists` says that this Windows can let a folder be listed whose files stay closed. The
+    state directory is one for a workspace in it, so what is put there while the command runs
+    is closed as well, whatever its name.
     """
     layout = _layout(spec)
     present = protected_present(layout.folder) if present is None else present
@@ -413,6 +442,7 @@ def mxc_policy(
     ]
     readonly += [check_path(layout.folder / name) for name in PROTECTED_NAMES if name in present]
     network = "allow" if spec.network else "deny"
+    listed = [str(layout.state)] if lists and _inside(layout.folder, layout.state) else []
     return {
         "version": "1.0.0",
         "containment": "processcontainer",
@@ -424,8 +454,9 @@ def mxc_policy(
         "filesystem": {
             "readwritePaths": writable,
             "readonlyPaths": readonly,
-            "deniedPaths": [str(layout.state)],
+            "deniedPaths": _denied(layout),
         },
+        "processContainer": {"filesystem": {"enumeratePaths": listed}},
         # The daemon listens on this machine's own address, which stays closed.
         "network": {
             "egress": {"default": network},
@@ -591,10 +622,20 @@ def _probe(kind: str, program: str, version: str | None) -> SandboxInfo:
         if MXC_SENDS_NOTHING not in said:
             why = f"{program} was built to send diagnostic events to Microsoft"
             return SandboxInfo(kind, False, version, why, program)
+        return SandboxInfo(kind, True, version, None, program, _lists(program))
     if done.returncode != 0:
         why = _first_line(done.stderr.decode("utf-8", "replace")) or f"exit {done.returncode}"
         return SandboxInfo(kind, False, version, f"it cannot start here: {why}", program)
     return SandboxInfo(kind, True, version, None, program)
+
+
+def _lists(program: str) -> bool:
+    """Whether this Windows can let a folder be listed whose files stay closed. Not all that
+    have the container can: it came with a later update."""
+    with contextlib.suppress(ValueError, KeyError, TypeError):
+        said = json.loads(_quiet([program, "--probe"]))
+        return said["probes"]["baseContainerSupportsEnumeratePaths"] is True
+    return False
 
 
 def install_hint(info: SandboxInfo) -> str | None:
@@ -641,14 +682,19 @@ def _first_line(text: str) -> str | None:
 
 
 def _wrapped(
-    kind: str, program: str, spec: SandboxSpec, argv: Sequence[str], env: Mapping[str, str]
+    kind: str,
+    program: str,
+    spec: SandboxSpec,
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    lists: bool = False,
 ) -> list[str]:
     if kind == KIND_BWRAP:
         return bwrap_argv(spec, argv, program=program)
     if kind == KIND_MXC:
         # Read once, before the command starts, so what the command does to it is nothing.
         policy = spec.scratch / ".policy.json"
-        policy.write_text(json.dumps(mxc_policy(spec, argv, env)), "utf-8")
+        policy.write_text(json.dumps(mxc_policy(spec, argv, env, lists=lists)), "utf-8")
         return [program, "--config", str(policy)]
     return [program, "-p", seatbelt_profile(spec), "--", *argv]
 
@@ -781,7 +827,9 @@ async def run(
         bwrap = info is not None and info.kind == KIND_BWRAP
         inside = Path("/tmp") if bwrap else scratch
         full_env = {**env, "TMPDIR": str(inside), "XDG_CACHE_HOME": str(inside / CACHE)}
-        if network:  # so it may fetch packages; one without reads those the person has
+        # With the network it may fetch packages. Without, it reads those the person has, but
+        # in the container of Windows, where it does not find them.
+        if network or (info is not None and info.kind == KIND_MXC):
             full_env |= {name: str(inside / CACHE / its) for name, its in FETCHERS.items()}
         if system.WINDOWS:
             full_env |= {"TEMP": str(inside), "TMP": str(inside)}
@@ -789,7 +837,7 @@ async def run(
             full = system.direct(argv)
         else:
             assert info.kind is not None and info.program is not None
-            full = _wrapped(info.kind, info.program, spec, argv, full_env)
+            full = _wrapped(info.kind, info.program, spec, argv, full_env, info.lists)
         result = await _execute(
             full,
             cwd=real_folder,
