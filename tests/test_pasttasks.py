@@ -20,7 +20,7 @@ from test_saved_rules import worktree
 from test_sessions import Rig, until
 from test_skills import skill
 
-from elamness import pasttasks, sandbox, skills
+from elamness import pasttasks, sandbox, skills, system
 from elamness.agents.base import SkillPlaces
 from elamness.errors import ElamError
 
@@ -159,7 +159,7 @@ async def test_a_rule_is_kept_without_the_path_of_the_folder_it_was_in(
 ) -> None:
     rig = Rig(work)
     own = worktree(rig, repo, "a")
-    rule = f"Edit(/{own.resolve().as_posix()}/src/**)"
+    rule = f"Edit(/{system.rule_path(str(own.resolve()))}/src/**)"
     root = await past(rig, own, workspace_id="ws_a", allow_tools=[rule, "Bash(ls:*)"])
     rules = task_of(rig, root)["allow_tools"]
     assert "Bash(ls:*)" in rules
@@ -199,7 +199,7 @@ async def test_a_folders_name_becomes_one_that_means_nothing_in_a_rule(
     work: Path, repo: Path
 ) -> None:
     rig = Rig(work)
-    odd = work / "my (odd) *app*"
+    odd = work / ("my (odd) app!" if system.WINDOWS else "my (odd) *app*")
     odd.mkdir()
     git(odd, "init", "-q")
     git(odd, "commit", "-q", "--allow-empty", "-m", "first")

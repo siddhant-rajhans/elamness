@@ -57,7 +57,8 @@ def made(then: gitinfo.Capture, tmp_path: Path) -> Path:
 
 def test_it_is_the_project_as_it_was(then: gitinfo.Capture, tmp_path: Path) -> None:
     copy = made(then, tmp_path)
-    assert (copy / "src" / "sum.py").read_bytes() == b"def add(a, b):\n    return a - b\n"
+    # Its lines end as in every checkout there: on Windows as core.autocrlf says.
+    assert (copy / "src" / "sum.py").read_text() == "def add(a, b):\n    return a - b\n"
     assert (copy / "note.txt").exists() and not (copy / "out.log").exists()
     assert git(copy, "log", "--format=%s").split() == ["second", "first"]
     assert git(copy, "status", "--porcelain").splitlines() == [" M README.md", "?? note.txt"]
