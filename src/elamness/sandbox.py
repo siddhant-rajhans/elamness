@@ -61,6 +61,8 @@ MXC_SENDS_NOTHING = "Required diagnostics are not collected by this build"
 MXC_FAILED = 0xFFFFFFFF
 MXC_ERROR = '{"error":{"code":'
 SEATBELT_PROGRAM = "/usr/bin/sandbox-exec"
+# What to do where bubblewrap is installed and the system holds it back.
+GUIDE = "https://github.com/siddhant-rajhans/elamness/blob/main/docs/quickstart.md#ubuntu-2404-and-containers"
 PROBE_TIMEOUT = 15.0
 # Says that it was started before it tries, so that a program which did not start is not
 # taken for one that did not get through.
@@ -597,8 +599,8 @@ def install_hint(info: SandboxInfo) -> str | None:
         return "install bubblewrap, for example: sudo apt install bubblewrap"
     if info.kind == KIND_BWRAP:
         return (
-            "bubblewrap needs unprivileged user namespaces; containers often refuse them, "
-            "and on Ubuntu see kernel.apparmor_restrict_unprivileged_userns"
+            "bubblewrap needs user namespaces, which Ubuntu 24.04 holds back and many "
+            f"containers refuse; what to do: {GUIDE}"
         )
     if info.kind == KIND_SEATBELT:
         return "sandbox-exec ships with macOS; check that it runs: sandbox-exec -h"

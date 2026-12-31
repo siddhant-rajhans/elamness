@@ -335,7 +335,21 @@ elam sandbox
 elam sandbox run -C ~/code/some-project -- python -m pytest -q
 ```
 
-The first says which sandbox was found: bubblewrap on Linux, `sandbox-exec` on macOS, `mxc` on Windows 11. On Windows see [windows.md](windows.md#checks-and-their-sandbox). On Linux install the `bubblewrap` package if it says it is missing. The second runs the tests where they cannot read Elamness's state directory, write outside the folder and a scratch directory, write `.git`, or reach the network (`--network` turns it on). The last line gives the exit status, which is also `elam`'s. A command in the sandbox can still read your other files; see [milestone-2.md](milestone-2.md#known-limits).
+The first says which sandbox was found: bubblewrap on Linux, `sandbox-exec` on macOS, `mxc` on Windows 11. On Windows see [windows.md](windows.md#checks-and-their-sandbox). On Linux install the `bubblewrap` package if it says it is missing, and on Ubuntu 24.04 see [below](#ubuntu-2404-and-containers). The second runs the tests where they cannot read Elamness's state directory, write outside the folder and a scratch directory, write `.git`, or reach the network (`--network` turns it on). The last line gives the exit status, which is also `elam`'s. A command in the sandbox can still read your other files; see [milestone-2.md](milestone-2.md#known-limits).
+
+### Ubuntu 24.04 and containers
+
+Ubuntu 24.04 keeps programs from making the user namespaces that bubblewrap needs. It has a profile of its own that lets bubblewrap do so and holds every other program back as before. Turn it on once:
+
+```bash
+sudo apt install bubblewrap apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo systemctl reload apparmor
+```
+
+`elam sandbox` then says `usable     yes`. A daemon looks once, as it starts, so start one that was running again. Ubuntu 26.04 has the profile on from the start and needs only `bubblewrap`.
+
+A container often refuses user namespaces too, and what it allows is up to whoever starts it. Where the container itself is the wall you want, run a check with `--check-unsandboxed`.
 
 ## 14. The scorecard
 

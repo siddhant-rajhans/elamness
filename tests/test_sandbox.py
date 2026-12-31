@@ -450,6 +450,12 @@ def test_an_installed_sandbox_that_cannot_start_is_not_usable(
     assert (info.kind, info.usable, info.version) == ("bwrap", False, "bubblewrap 0.0.1")
     assert info.why == "it cannot start here: bwrap: setting up uid map: Permission denied"
     assert "user namespaces" in (sandbox.install_hint(info) or "")
+    # What to do about it is a part of the quickstart, and that part is there.
+    assert sandbox.GUIDE in (sandbox.install_hint(info) or "")
+    page, _, part = sandbox.GUIDE.partition("/blob/main/")[2].partition("#")
+    text = (Path(__file__).parents[1] / page).read_text(encoding="utf-8")
+    titles = re.findall(r"(?m)^#+ (.+)$", text)
+    assert part in {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles}
 
 
 def test_a_sandbox_that_starts_is_usable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

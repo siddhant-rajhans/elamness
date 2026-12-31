@@ -43,7 +43,7 @@ Give `--allow-root` the folder your projects are in; in PowerShell, `$HOME\code`
 
 **On a Mac with Apple silicon** the same screen also comes as an app: `Elamness_0.1.3_aarch64.dmg` in the [release](https://github.com/siddhant-rajhans/elamness/releases/tag/v0.1.3). Install the package above first; the app starts it. The app is not notarized by Apple yet, so after a download macOS stops its first start: allow it under System Settings, Privacy & Security, with **Open Anyway**.
 
-**On Linux x86-64** the release has the app as a `.deb` and an AppImage. The [desktop guide](desktop/README.md) says how it works with the daemon.
+**On Linux** checks run in bubblewrap: `sudo apt install bubblewrap`. Ubuntu 24.04 needs [three commands](docs/quickstart.md#ubuntu-2404-and-containers) for it. For x86-64 the release has the app as a `.deb` and an AppImage. The [desktop guide](desktop/README.md) says how it works with the daemon.
 
 **On Windows 11** the commands above work in PowerShell, with Git for Windows. An installer that brings the app and the sandbox for checks too is built and follows in a later release; [docs/windows.md](docs/windows.md#install) says what works there today.
 

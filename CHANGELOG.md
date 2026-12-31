@@ -4,6 +4,7 @@ What changed, newest first. Elamness is early: the API and the event fields may 
 
 ## Not released yet
 
+- Where bubblewrap is installed and cannot start, Elamness says what to do about it. On Ubuntu 24.04 that is [three commands](docs/quickstart.md#ubuntu-2404-and-containers).
 - `elam land` says what to type when git has no name and email on this computer yet. It showed the start of git's own message, which broke off before the commands.
 - A check stopped in the moment it starts no longer leaves running what its command had already started. On Python 3.11 and 3.12 Elamness also waited for that to end by itself.
 - On Windows, **Install Git** says that Windows asks first when you are an administrator. It said Git would be installed for you alone. That is so only for an account that is not one; an administrator's Git is there for everyone on the computer.
