@@ -117,7 +117,7 @@ Each task is compared with itself only, by Fisher's exact test, so an easy task 
 - **The skill, on one side.** Claude Code gets it from a folder beside the project. For Codex it lies in the copy, where git does not see it. A skill of that name which the project has itself is taken out of the copies of both sides.
 - **The tests of the work that passed, for its check.** Often the check passes before any work is done, because the test for it came with the work. Then the test files of the work that passed are put in place once the agent has ended, before the check runs.
 
-A copy has no installed packages and nothing else that git ignores, such as `.env`. Where the check needs them, give the command that installs them: `--setup "npm ci"`, `--setup "uv sync"`. It runs in Elamness's sandbox, with the network. What npm, pip or uv fetched for one copy is there for the next.
+A copy has no installed packages and nothing else that git ignores, such as `.env`. Where the check needs them, give the command that installs them: `--setup "npm ci"`, `--setup "uv sync"`. It runs in Elamness's sandbox, with the network. What npm, pip or uv fetched for one copy is there for the next. On 31 December 2026 trials with `npm ci`, `pip install` and `uv pip install` went through on macOS, Ubuntu and Windows 11, with real downloads; Yarn, pnpm, Poetry, Gradle and Maven have not been tried.
 
 ## What it takes
 
