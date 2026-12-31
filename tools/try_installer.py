@@ -182,7 +182,8 @@ def try_git() -> None:
         log = Path(base) / "log.txt"
         said = log.read_text("utf-8-sig", "replace") if log.is_file() else ""
     print(done.stdout, done.stderr, f"{time.monotonic() - began:.0f} s")
-    put = re.findall(r"Dest filename: (.+\\cmd)\\git\.exe", said)
+    # It writes paths in their long form, with \\?\ in front.
+    put = re.findall(r"Dest filename: (?:\\\\\?\\)?(.+\\cmd)\\git\.exe", said)
     ended = done.returncode == 0 and "Installation process succeeded" in said
     need(ended and put, f"Git was fetched, checked and installed: {put or said[-3000:]}")
     need(put[0] in done.stdout.splitlines(), "and is found without a new PATH")
