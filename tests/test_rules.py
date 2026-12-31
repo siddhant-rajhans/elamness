@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -167,6 +168,19 @@ def test_the_only_shell_is_the_persons_own_check_command_inside_the_sandbox() ->
         assert "checking.argv(setup)" in call and "unsandboxed=" in call, name
         for word in ("create_subprocess_shell", "shell=True", "os.system"):
             assert word not in runner and word not in text, word
+
+
+def test_only_the_person_and_the_demo_leave_the_sandbox_out() -> None:
+    """The demo does where there is none: its command is fixed, and every file is its own."""
+    leaves_out = re.compile(r"""unsandboxed["']?\]?\s*[:=]\s*(True|not )""")
+    found = [
+        p.relative_to(SOURCE).as_posix() for p in _sources() if leaves_out.search(p.read_text())
+    ]
+    assert found == ["cli.py", "demo.py"], found
+    text = (SOURCE / "demo.py").read_text()
+    assert text.count("unsandboxed") == 1
+    assert 'return {"command": f"{python} -B -m unittest -q", "unsandboxed": not boxed}' in text
+    assert text.count("sessions.start(") == 1 and "cwd=folder, check=checked)" in text
 
 
 def test_everything_elam_prints_goes_through_the_text_only_streams() -> None:

@@ -500,7 +500,7 @@ def check_setup_words(setup: dict[str, Any]) -> str:
         f"timeout {setup.get('timeout')} s",
     ]
     if setup.get("unsandboxed"):
-        bits.append("no sandbox, as you asked")
+        bits.append("no sandbox")
     if setup.get("network"):
         bits.append("network on")
     if setup.get("fixed"):
@@ -533,7 +533,7 @@ CHECK_NEXT = {
 
 def check_started_line(data: dict[str, Any]) -> str:
     if data.get("unsandboxed"):
-        where = "no sandbox, as asked"
+        where = "no sandbox"
     else:
         where = f"sandbox: {data.get('sandbox') or 'none found'}"
     round_no = int(data.get("round") or 0) + 1

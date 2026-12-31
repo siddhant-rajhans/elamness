@@ -585,14 +585,10 @@ def _show_demo(home: Path, browser: bool) -> None:
         started = client.request("POST", "/v1/setup/demo", body={})["session"]
         print(f"  the task   {started['prompt']}", flush=True)
         _tell_demo(client, started["id"], until)
-        found = client.request("GET", "/v1/setup")
-        if not found["demo_checked"]:
-            box = found["sandbox"]
-            if box["usable"]:
-                print("  the check  left out: the demo has none on Windows yet")
-            else:
-                print("  the check  left out, because commands cannot be sandboxed here:")
-                print(f"             {'; '.join(why for why in (box['why'], box['hint']) if why)}")
+        if started["check"]["unsandboxed"]:
+            print("That check had no sandbox around it: it runs only what Elamness wrote.")
+            if hint := client.request("GET", "/v1/setup")["sandbox"]["hint"]:
+                print(f"To have one around checks of your own: {hint}")
     except (CliError, KeyError) as exc:
         print(f"the demo could not be shown: {exc}")
     url = client.page_url()

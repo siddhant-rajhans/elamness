@@ -65,7 +65,7 @@ Each of these is guarded by tests, in `tests/test_rules.py` and beside the code 
 - Agents run only under allowed roots, never in `/` or the home directory.
 - Events are only ever appended.
 - A cost Elamness works out itself is always shown as an estimate with the date of its prices, what an agent reports is shown as reported, and what is not known is shown as not known, never as zero and never as a subscription.
-- Commands Elamness runs itself go through `sandbox.py`, as a list of words, and never without a sandbox unless the caller asked for that by name. The one shell is a check's: the person's own command line, given to `/bin/sh -c` (`cmd.exe` on Windows) inside the sandbox, built in `checking.argv` and nowhere else.
+- Commands Elamness runs itself go through `sandbox.py`, as a list of words, and never without a sandbox unless the caller asked for that by name. Only the person does, and the free demo where there is none: all that its check runs, Elamness wrote. The one shell is a check's: the person's own command line, given to `/bin/sh -c` (`cmd.exe` on Windows) inside the sandbox, built in `checking.argv` and nowhere else.
 
 ## Conventions
 

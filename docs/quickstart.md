@@ -301,7 +301,7 @@ This opens one page in your browser with the inbox, the sessions and their event
 ```text
 $ elam run mock -C ~/code/some-project --check 'test -f done.txt' --check-unsandboxed --check-send-backs 1 "hello"
 session ses_7d623fc175d5  mock  in ~/code/some-project
-check     test -f done.txt  (up to 1 send-back; timeout 600 s; no sandbox, as you asked)
+check     test -f done.txt  (up to 1 send-back; timeout 600 s; no sandbox)
 started  model mock-1
 connected mock, billing not reported
   A check decides when this task is done. When you finish, this command is run for you in this folder, and its output comes back to you if it fails:
@@ -310,7 +310,7 @@ connected mock, billing not reported
   The task:
   hello
 finished  0 changed files
-check     test -f done.txt  (round 1, no sandbox, as asked)
+check     test -f done.txt  (round 1, no sandbox)
 check     failed (exit 1, 0.1 s)  (no sandbox)  ->  sent back to the worker
 session ses_34bc7c5ceb0c  mock  in ~/code/some-project  (sent back by the check; continues ses_7d623fc175d5)
 ...

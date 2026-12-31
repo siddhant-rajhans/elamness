@@ -1167,7 +1167,7 @@ function setupPanel() {
         git ? button(setupBusy === "demo" ? "Starting the demo" : "Try a free demo run", () => pressSetup("demo"), { primary: true, disabled: !!setupBusy }) : null,
         button("Check again", () => lookAtSetup(true)),
       ),
-      git ? el("p", { cls: ["muted", "setup-note"], text: logic.demoWords(setupFound) }) : null,
+      git ? el("p", { cls: ["muted", "setup-note"], text: logic.DEMO_WORDS }) : null,
     );
   };
   drawSetup();

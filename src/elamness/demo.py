@@ -4,9 +4,9 @@ It is how a person meets Elamness before any agent of theirs works: a run, the c
 brings back, and the decision. It never takes place in a project of the person's, because
 it changes a file there. The practice project is a git repository, like most projects.
 
-Where commands can be sandboxed the project has a test too, and the run a check. The script
-that plays the agent breaks that test with its first try and says it is done, so the person
-sees what Elamness is for: the check fails, the work goes back, and a better one comes.
+The project has a test, and the run a check. The script that plays the agent breaks that
+test with its first try and says it is done, so the person sees what Elamness is for: the
+check fails, the work goes back, and a better one comes.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import asyncio
 import shlex
 import sys
 from pathlib import Path
+from typing import Any
 
 from . import gitinfo, sandbox, system
 from .agents.mock_agent import DEMO_FILE, DEMO_OLD, DEMO_TASK, DEMO_TEST
@@ -29,11 +30,7 @@ FILES = {
         "Elamness made this folder for its free demo run. Nothing in it is yours, "
         "and you can delete it.\n"
     ),
-    DEMO_FILE: f"def greet(name):\n    {DEMO_OLD}\n",
-}
-# With a check: greet() may be called without a name, and a test says what it answers then.
-CHECKED = {
-    **FILES,
+    # It may be called without a name, and the test says what it answers then.
     DEMO_FILE: f"def greet(name=None):\n    {DEMO_OLD}\n",
     DEMO_TEST: (
         "import unittest\n\nfrom greet import greet\n\n\n"
@@ -44,12 +41,13 @@ CHECKED = {
 }
 
 
-def check() -> dict[str, str] | None:
-    """The demo's check, or None where Elamness has no sandbox to run it in. It runs the
-    Python that Elamness itself runs on, since the person may have no other."""
-    if system.WINDOWS or not sandbox.detect().usable:
-        return None
-    return {"command": f"{shlex.quote(sys.executable)} -B -m unittest -q"}
+def check() -> dict[str, Any]:
+    """The demo's check. It runs the Python that Elamness itself runs on, since the person
+    may have no other. Where no sandbox can start, and on Windows so far, it does without
+    one: all it runs is Elamness's own, the project, its test and what the script writes."""
+    python = f'"{sys.executable}"' if system.WINDOWS else shlex.quote(sys.executable)
+    boxed = not system.WINDOWS and sandbox.detect().usable
+    return {"command": f"{python} -B -m unittest -q", "unsandboxed": not boxed}
 
 
 async def start(sessions: SessionManager, workspaces: Path) -> str:
@@ -59,14 +57,14 @@ async def start(sessions: SessionManager, workspaces: Path) -> str:
     folder = workspaces / new_id("demo") / NAME
     checked = await asyncio.to_thread(check)
     try:
-        await asyncio.to_thread(_make, folder, CHECKED if checked else FILES)
+        await asyncio.to_thread(_make, folder)
         return sessions.start(harness="mock", prompt=DEMO_TASK, cwd=folder, check=checked)
     except ElamError:
         await asyncio.to_thread(system.remove_tree, folder.parent)
         raise
 
 
-def _make(folder: Path, files: dict[str, str]) -> None:
+def _make(folder: Path) -> None:
     try:
         folder.mkdir(parents=True, mode=0o700)
         _git(folder, "init", "--quiet", "--template=")
@@ -74,11 +72,11 @@ def _make(folder: Path, files: dict[str, str]) -> None:
         attributes = folder / ".git" / "info" / "attributes"
         attributes.parent.mkdir(exist_ok=True)
         attributes.write_text("* -text\n", encoding="utf-8")
-        for name, text in files.items():
+        for name, text in FILES.items():
             (folder / name).write_text(text, encoding="utf-8", newline="\n")
     except OSError as exc:
         raise ElamError(f"the practice project could not be made: {exc}") from exc
-    _git(folder, "add", "--force", "--", *files)
+    _git(folder, "add", "--force", "--", *FILES)
     _git(folder, "commit", "--quiet", "--no-gpg-sign", "-m", "The practice project")
 
 

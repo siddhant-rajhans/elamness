@@ -668,14 +668,10 @@ export function setupSteps(found) {
   return steps;
 }
 
-/** What pressing the demo's button brings, from GET /v1/setup. Where there is a sandbox the
- * demo's work is checked, and its first try fails. */
-export function demoWords(found) {
-  const cost = "The demo needs no agent and costs nothing: a script plays one, in a practice project of its own.";
-  return found.demo_checked
-    ? `${cost} Its first try breaks a test and says it is done. See what comes of that.`
-    : `${cost} It changes one line, for you to accept or send back.`;
-}
+/** What pressing the demo's button brings. */
+export const DEMO_WORDS =
+  "The demo needs no agent and costs nothing: a script plays one, in a practice project of its own. " +
+  "Its first try breaks a test and says it is done. See what comes of that.";
 
 export function connectedWords(harness, data) {
   let name = String(harness || "agent");
@@ -1267,7 +1263,7 @@ export function eventLine(event) {
       return line("verdict", text);
     }
     case "check.started": {
-      const where = data.unsandboxed ? "no sandbox, as asked" : `sandbox: ${data.sandbox || "none found"}`;
+      const where = data.unsandboxed ? "no sandbox" : `sandbox: ${data.sandbox || "none found"}`;
       return line("note", `check  ${data.command}  (round ${Number(data.round || 0) + 1}, ${where})`);
     }
     case "check.finished": {

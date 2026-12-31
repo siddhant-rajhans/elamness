@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -9,15 +10,16 @@ import pytest
 from conftest import Running
 from helpers import git, set_home, wait_until
 
-from elamness import demo, system
-from elamness.agents.mock_agent import DEMO_BETTER, DEMO_NEW, DEMO_NOTE, DEMO_OLD, DEMO_TASK
+from elamness import demo, sandbox, system
+from elamness.agents.mock_agent import DEMO_BETTER, DEMO_NOTE, DEMO_OLD, DEMO_TASK
 from elamness.cli import CliError
 
 
 @pytest.fixture
-def no_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The demo as it is where commands cannot be sandboxed."""
-    monkeypatch.setattr(demo, "check", lambda: None)
+def no_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A machine where bubblewrap is installed and held back, as Ubuntu 24.04 comes."""
+    held = sandbox.SandboxInfo(sandbox.KIND_BWRAP, False, "0.9.0", "it cannot start here", "bwrap")
+    monkeypatch.setattr(sandbox, "detect", lambda: held)
 
 
 def _demo(daemon: Running) -> dict[str, Any]:
@@ -42,10 +44,9 @@ def _patch(daemon: Running, item: dict[str, Any]) -> str:
     return daemon.client.request("GET", f"/v1/sessions/{item['session_id']}/diff")["patch"]
 
 
-@pytest.mark.skipif(demo.check() is None, reason="no sandbox for the demo's check here")
 def test_the_demos_first_try_breaks_a_test_and_does_not_reach_the_person(daemon: Running) -> None:
-    assert daemon.client.request("GET", "/v1/setup")["demo_checked"] is True
     session = _demo(daemon)
+    assert session["check"]["unsandboxed"] is (system.WINDOWS or not sandbox.detect().usable)
     item = _wait_for_review(daemon)
     assert item["title"] == "check passed; 1 changed file to review"
     found = daemon.client.request("GET", f"/v1/sessions/{session['id']}/conversation")
@@ -70,26 +71,48 @@ def test_the_demos_first_try_breaks_a_test_and_does_not_reach_the_person(daemon:
     assert f"+{DEMO_NOTE}also say goodbye\n" in _patch(daemon, second)
 
 
-@pytest.mark.usefixtures("no_check")
+@pytest.mark.usefixtures("no_sandbox")
+def test_the_demo_has_its_check_where_no_sandbox_can_start(daemon: Running, repo: Path) -> None:
+    session = _demo(daemon)
+    assert session["check"]["unsandboxed"] is True
+    _wait_for_review(daemon)
+    found = daemon.client.request("GET", f"/v1/sessions/{session['id']}/conversation")
+    assert [(one["result"], one["next"], one["unsandboxed"]) for one in found["checks"]] == [
+        ("fail", "sent_back", True),
+        ("pass", "review", True),
+    ]
+    # That goes for the demo alone: a check of the person's own is refused as before.
+    body = {"harness": "mock", "prompt": "hello", "cwd": str(repo), "check": {"command": "true"}}
+    with pytest.raises(CliError, match="the check cannot run in a sandbox here"):
+        daemon.client.request("POST", "/v1/sessions", body=body)
+
+
+def test_on_windows_the_demos_python_is_named_the_way_cmd_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(system, "WINDOWS", True)
+    monkeypatch.setattr(sys, "executable", r"C:\Users\Jane Doe\python.exe")
+    assert demo.check() == {
+        "command": r'"C:\Users\Jane Doe\python.exe" -B -m unittest -q',
+        "unsandboxed": True,
+    }
+
+
 def test_the_demo_brings_back_a_change_to_decide_on(daemon: Running, repo: Path) -> None:
-    assert daemon.client.request("GET", "/v1/setup")["demo_checked"] is False
     session = _demo(daemon)
     folder = Path(session["cwd"])
     assert folder.name == "practice-project"
     assert folder.is_relative_to((daemon.home / "workspaces").resolve())
 
     item = _wait_for_review(daemon)
-    assert item["session_id"] == session["id"]
-    assert item["title"] == "1 changed file to review"
+    runs = daemon.client.request("GET", f"/v1/sessions/{session['id']}/conversation")["sessions"]
+    assert item["session_id"] == runs[-1]["id"]
+    assert item["title"] == "check passed; 1 changed file to review"
     assert item["data"]["paths"] == ["greet.py"]
     assert (item["data"]["added"], item["data"]["deleted"]) == (1, 1)
     assert item["about"]["task"] == DEMO_TASK
     patch = _patch(daemon, item)
-    assert f"-    {DEMO_OLD}\n+    {DEMO_NEW}\n" in patch
-    # What the agent says of its change is true.
-    names: dict[str, Any] = {}
-    exec((folder / "greet.py").read_text(encoding="utf-8"), names)
-    assert names["greet"]("Ada") == "Hello, Ada!"
+    assert f"-    {DEMO_OLD}\n+    {DEMO_BETTER}\n" in patch
 
     _resolve(daemon, item, decision="approve")
     assert daemon.client.request("GET", "/v1/inbox")["items"] == []
@@ -102,14 +125,13 @@ def test_the_demo_brings_back_a_change_to_decide_on(daemon: Running, repo: Path)
     assert [entry["name"] for entry in shown] == ["work"]
 
 
-@pytest.mark.usefixtures("no_check")
 def test_a_note_sent_back_in_the_demo_shows_up_in_the_next_review(daemon: Running) -> None:
     _demo(daemon)
     first = _wait_for_review(daemon)
     _resolve(daemon, first, decision="send_back", note="also handle\nan empty name\n\nplease")
     second = _wait_for_review(daemon, after=first["id"])
     patch = _patch(daemon, second)
-    assert f"+    {DEMO_NEW}\n" in patch
+    assert f"+    {DEMO_BETTER}\n" in patch
     assert f"+{DEMO_NOTE}also handle an empty name please\n" in patch
 
     _resolve(daemon, second, decision="send_back", note="x" * 5000)
@@ -119,7 +141,6 @@ def test_a_note_sent_back_in_the_demo_shows_up_in_the_next_review(daemon: Runnin
     assert f"+{DEMO_NOTE}{'x' * 200}\n" in patch
 
 
-@pytest.mark.usefixtures("no_check")
 def test_a_follow_up_to_the_demo_is_shown_whole(daemon: Running) -> None:
     session = _demo(daemon)
     first = _wait_for_review(daemon)

@@ -582,7 +582,7 @@ test("a check's end reads as elam says it, and its output stays text", () => {
   assert.equal(found.kind, "verdict");
   assert.ok(found.text.endsWith(bad), "the page shows it through visible, as a text node");
   const started = eventLine({ type: "check.started", data: { command: "pytest -q", round: 0, unsandboxed: true } });
-  assert.equal(started.text, "check  pytest -q  (round 1, no sandbox, as asked)");
+  assert.equal(started.text, "check  pytest -q  (round 1, no sandbox)");
 });
 
 // ------------------------------------------------------------------ scorecard
@@ -1293,9 +1293,6 @@ test("what a first run still needs is said one step at a time", () => {
   const words = (box) => logic.setupSteps({ ...ready, sandbox: { usable: true, ...box } })[2].words;
   assert.deepEqual([words({ reaches_here: false }), words({ reaches_here: null })], ["Ready", "Ready"]);
   assert.match(words({ reaches_here: true }), /^Ready, but a check can connect to programs that listen on this computer/);
-
-  assert.match(logic.demoWords({ demo_checked: true }), /costs nothing.*Its first try breaks a test/);
-  assert.match(logic.demoWords(ready), /costs nothing.*It changes one line, for you to accept or send back\./);
 
   const elsewhere = logic.setupSteps({ ...bare, git: { version: null, can_install: false } })[0];
   assert.equal(elsewhere.install, false, "Git is offered only where Elamness can install it");

@@ -54,8 +54,8 @@ DEMO_TASK = "Make greet() say the person's name."
 DEMO_FILE = "greet.py"
 DEMO_OLD = 'return "Hello!"'
 DEMO_NEW = 'return f"Hello, {name}!"'
-# In a practice project with a test, that first try breaks greet() without a name, and this
-# is what it writes when the check has sent it back.
+# That first try breaks greet() without a name, which the project's test finds, and this is
+# what it writes when the check has sent it back.
 DEMO_TEST = "test_greet.py"
 DEMO_BETTER = 'return f"Hello, {name}!" if name else "Hello!"'
 CHECK_FAILED = "The check did not pass."

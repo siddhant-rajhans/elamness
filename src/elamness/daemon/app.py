@@ -356,17 +356,14 @@ async def get_setup(request: Request) -> JSONResponse:
     core = _core(request)
     refresh = request.query_params.get("refresh") in ("1", "true")
     box = await core.sandbox()
-    agents, reaches, checked = await asyncio.gather(
-        core.harnesses(refresh=refresh),
-        core.sandbox_reaches_here(),
-        asyncio.to_thread(demo.check),
+    agents, reaches = await asyncio.gather(
+        core.harnesses(refresh=refresh), core.sandbox_reaches_here()
     )
     return _ok(
         {
             **await asyncio.to_thread(setup.found),
             "harnesses": agents,
             "sandbox": {**box.to_dict(), "reaches_here": reaches},
-            "demo_checked": checked is not None,
             "sessions": len(core.state.sessions),
         }
     )

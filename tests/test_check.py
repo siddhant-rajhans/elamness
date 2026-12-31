@@ -1075,7 +1075,7 @@ def test_a_checked_run_from_the_terminal(
         "--check-send-backs", "2", "!write a.txt first\ndone",
     )  # fmt: skip
     assert f"check     {FAIL_ONCE}  (up to 2 send-backs; timeout 600 s; no sandbox" in out
-    assert f"check     {FAIL_ONCE}  (round 1, no sandbox, as asked)" in out
+    assert f"check     {FAIL_ONCE}  (round 1, no sandbox)" in out
     assert "check     failed (exit 1" in out and "->  sent back to the worker" in out
     assert "          | !write done.txt ok" in out
     assert "(sent back by the check; continues ses_" in out

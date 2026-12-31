@@ -123,12 +123,11 @@ def test_one_command_shows_the_demo_and_leaves_nothing(
         story = [line.split(maxsplit=2)[2] for line in lines if line.startswith("  the ")]
         assert story[0] == "Make greet() say the person's name."
         assert story[1] == 'Done: greet("Ada") returns "Hello, Ada!" now.'
-        if demo.check() is not None:
-            assert story[2] == "0 passed, 1 failed. Sent back to the agent."
-            assert story[3].startswith('Fixed: greet() says "Hello!" again')
-            assert story[4:] == ["1 passed. Over to you."]
-        else:
-            assert story[2].startswith("left out")
+        assert story[2] == "0 passed, 1 failed. Sent back to the agent."
+        assert story[3].startswith('Fixed: greet() says "Hello!" again')
+        assert story[4:] == ["1 passed. Over to you."]
+        bare = [line for line in lines if line.startswith("That check had no sandbox around it")]
+        assert len(bare) == demo.check()["unsandboxed"]
         [home] = made.glob("elamness-demo-*/state")
         [item] = Client(home).request("GET", "/v1/inbox")["items"]
         assert (item["kind"], item["status"]) == ("review", "open")
