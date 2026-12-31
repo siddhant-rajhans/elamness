@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "licenseFile": "../../LICENSE",
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "runtime/": "runtime/",
+      "elam.cmd": "elam.cmd"
+    }
+  }
+}

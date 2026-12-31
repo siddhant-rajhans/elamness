@@ -1,0 +1,3208 @@
+/* The web screen: the same page in a browser and in the desktop app.
+   One room. The decision in hand is a raised card in the middle, the rest wait stacked
+   behind it, the composer is always at the foot between two corners that fold away, and
+   every other view is a panel laid over the room. Colour only where a state needs it: the logo's blue marks the item in hand and
+   where the keyboard is; amber is waiting for you, green passed, red failed; a run
+   that is working is told in words, not colour. Three voices: the interface in the
+   system sans, what an agent wrote in the system serif, and data (ids, times, counts,
+   costs, keys, commands, paths, diffs) in mono. Light or dark follows the system; no
+   file comes from outside. The room, the card stack and the composer follow the design of
+   Infinitary (MIT); the drawing, the colours, the words and the code are Elamness's. */
+
+:root {
+  color-scheme: light dark;
+
+  /* One room: the stage and the shelf share a pale cool grey, and the work sits on
+     white cards above it. */
+  --bg: #eef1f8;
+  --surface: #ffffff;
+  --sunken: #f3f5fb;
+  --hover: #e8ecf5;
+  --ink: #171b26;
+  --muted: #565e72;
+  --line: #d9deea;
+  --line-strong: #bcc4d6;
+
+
+  --accent: #3a5bd9;
+  --accent-ink: #ffffff;
+  --accent-soft: #e9eefc;
+
+  --amber: #b47c00;
+  --amber-fill: #e0a01a;
+  --amber-fill-ink: #2b1d00;
+  --amber-ink: #8a5a00;
+  --amber-soft: #fcf1da;
+  --green: #1f7a4d;
+  --green-ink: #1f7a4d;
+  --red: #c2382a;
+  --red-ink: #c2382a;
+  --red-soft: #fbe9e6;
+
+  --seg: #c9ced6;
+  --seg-now: #5b616b;
+
+  --added-bg: #e6f4ec;
+  --added-ink: #1d6a42;
+  --removed-bg: #fbe9e6;
+  --removed-ink: #a42f22;
+
+  --radius: 12px;
+  --radius-stage: 18px;
+  --shadow: 0 1px 2px rgb(24 27 32 / 0.04);
+  /* The card in hand stands up off the stage; the cards behind it are lower. */
+  --stage-lift: 0 1px 2px rgb(24 27 32 / 0.05), 0 18px 40px -22px rgb(24 27 32 / 0.3);
+  --peek: #fcfcfd;
+  --peek-line: #dadee5;
+  --lift: 0 10px 30px rgb(25 28 33 / 0.16), 0 1px 3px rgb(25 28 33 / 0.08);
+  --scrim: rgb(25 28 33 / 0.28);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --serif: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion: 160 ms for a change in place, 240 ms for a card that pages in, 360 ms for a
+     card arriving on an empty stage. None of it runs under reduced motion. */
+  --quick: 160ms;
+  --page: 240ms;
+  --arrive: 360ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* A blue-black room: the shelf a step darker than the stage, cards a step lighter,
+       and hairlines with a little of the logo's blue in them. */
+    --bg: #06080e;
+    --surface: #0f1322;
+    --sunken: #0a0d17;
+    --hover: #1a2034;
+    --ink: #eaedf2;
+    --muted: #9aa3b8;
+    --line: #232a40;
+    --line-strong: #3b4562;
+
+      
+    --accent: #8ea6ff;
+    --accent-ink: #0d1330;
+    --accent-soft: #1c2750;
+
+    --amber: #f0b53f;
+    --amber-fill: #f0b53f;
+    --amber-fill-ink: #2b1d00;
+    --amber-ink: #f0b53f;
+    --amber-soft: #2c2416;
+    --green: #5dc98f;
+    --green-ink: #5dc98f;
+    --red: #ff7d6e;
+    --red-ink: #ff7d6e;
+    --red-soft: #341e1d;
+
+    --seg: #39404c;
+    --seg-now: #a6aebc;
+
+    --added-bg: #142619;
+    --added-ink: #8fddb0;
+    --removed-bg: #341e1d;
+    --removed-ink: #ffa497;
+
+    --shadow: none;
+    --stage-lift: 0 0 0 1px #2b3240, 0 22px 50px -24px rgb(0 0 0 / 0.85);
+    --peek: #0b0f1b;
+    --peek-line: #1d2439;
+    --lift: 0 14px 38px rgb(0 0 0 / 0.6), 0 0 0 1px #2b3240;
+    --scrim: rgb(3 5 10 / 0.62);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ shell */
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.room {
+  --bar: 60px;
+  --foot: 116px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* -------- the top: name and usage, what needs you, the ways to the other views */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  height: var(--bar);
+  padding: 0 22px;
+  background: linear-gradient(var(--bg) 78%, color-mix(in srgb, var(--bg) 0%, transparent));
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The window's own buttons sit over this corner on a Mac. */
+html.desktop .topbar {
+  padding-left: 92px;
+}
+
+.topbar-start,
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.topbar-end {
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.brand .mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  background: none;
+}
+
+.strip-usage {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* The version is a detail; that the daemon does not answer is not. */
+/* What is wrong with the daemon, each on a line of its own below the top; nothing otherwise.
+   The rings show the plans' limits: these lines say them only where the rings have no room. */
+.status {
+  position: sticky;
+  top: var(--bar);
+  z-index: 5;
+  align-self: center;
+  max-width: min(860px, calc(100% - 44px));
+}
+
+.status .warning {
+  display: block;
+  margin-bottom: 8px;
+  padding: 7px 16px;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: 14px;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.status .warning button {
+  margin-left: 6px;
+}
+
+.status .limit {
+  display: none;
+}
+
+.needs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 4px 16px;
+  border-color: var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.needs-pill:empty {
+  display: none;
+}
+
+.needs-pill.needs .pill-part:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pill-part.waiting::before,
+.pill-part.working::before,
+.ring-dot::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+}
+
+/* Waiting for you is a ring with its centre lit; working is a full dot. */
+.pill-part.waiting::before,
+.ring-dot::before {
+  background: radial-gradient(circle, var(--amber-fill) 0 2.2px, transparent 2.8px);
+  box-shadow: inset 0 0 0 1.5px var(--amber-fill);
+}
+
+.pill-part.working::before {
+  background: var(--accent);
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.tab,
+.commands {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.tab:hover,
+.commands:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.tab[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tab .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.tab .count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--amber-fill);
+  color: var(--amber-fill-ink);
+  font: 700 9.5px/15px var(--mono);
+  text-align: center;
+}
+
+.commands {
+  width: auto;
+}
+
+.commands kbd {
+  margin: 0;
+}
+
+/* ------------------------------------------------------- the room and its panels */
+
+.content {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+main {
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 24px var(--foot);
+}
+
+/* Any view but Today: a sheet over the room, with the way back above it. */
+main.panel {
+  flex: 1 0 auto;
+  width: min(1180px, calc(100% - 48px));
+  margin-bottom: 28px;
+  padding: 24px 28px 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-stage);
+  background: color-mix(in srgb, var(--surface) 62%, var(--bg));
+  box-shadow: var(--stage-lift);
+}
+
+.panel-back {
+  display: none;
+  align-self: center;
+  width: min(1180px, calc(100% - 48px));
+  margin: 2px 0 6px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  text-align: left;
+}
+
+.panel-back:hover {
+  background: none;
+  color: var(--ink);
+}
+
+.content:has(main.panel) .panel-back {
+  display: block;
+}
+
+.room:has(main.panel) .dock {
+  display: none;
+}
+
+.flash {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 15;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 9px 12px 9px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  white-space: pre-wrap;
+  transform: translateX(-50%);
+}
+
+.room:has(.dock:not([hidden])):not(:has(main.panel)) .flash {
+  bottom: calc(var(--foot) - 4px);
+}
+
+/* The open box is as tall as what is written in it, so the line goes to the top. */
+.room:has(.dock:not([hidden]) .composer:is(:focus-within, .written)):not(:has(main.panel)) .flash {
+  top: calc(var(--bar) + 4px);
+  bottom: auto;
+}
+
+.flash button {
+  margin-left: 4px;
+  padding: 2px 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.flash button.link {
+  margin-left: 0;
+  padding: 0;
+}
+
+/* ----------------------------------- the foot: the composer between its corners */
+
+.dock {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 660px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: end;
+  padding: 0 24px 24px;
+  pointer-events: none;
+}
+
+.dock::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -20px 0 0;
+  background: linear-gradient(transparent, var(--bg) 34px);
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+.composer {
+  overflow: hidden;
+  padding: 7px 10px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 30px;
+  background: var(--bg);
+  box-shadow: 0 0 26px -8px color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: border-color var(--quick) var(--ease), border-radius var(--quick) var(--ease), box-shadow var(--quick) var(--ease);
+}
+
+.composer:focus-within,
+.composer.written {
+  border-radius: 22px;
+  background: var(--surface);
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 34px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.composer textarea.composer-prompt {
+  display: block;
+  padding: 9px 12px;
+  border: none;
+  background: none;
+  font-size: 15.5px;
+  line-height: 24px;
+  resize: none;
+}
+
+.composer textarea.composer-prompt:focus-visible {
+  outline: none;
+}
+
+.composer:not(:focus-within, .written) .composer-prompt {
+  text-align: center;
+}
+
+.composer-foot,
+.composer-error {
+  display: none;
+}
+
+.composer:focus-within .composer-foot,
+.composer.written .composer-foot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 8px;
+  padding: 8px 2px 3px;
+  border-top: 1px solid var(--line);
+}
+
+.composer:focus-within .composer-error:not(:empty),
+.composer.written .composer-error:not(:empty) {
+  display: block;
+  padding: 2px 8px 6px;
+}
+
+.composer-foot select,
+.composer-foot input,
+.composer-foot button {
+  min-height: 34px;
+}
+
+.composer-foot select {
+  width: auto;
+  max-width: 170px;
+}
+
+.composer-foot .folder-input {
+  flex-wrap: nowrap;
+}
+
+.composer-foot .folder-input input {
+  flex-basis: 60px;
+}
+
+.composer-foot .folder-input button,
+.composer-foot .quiet {
+  flex: none;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.composer-foot .folder-input button:hover,
+.composer-foot .quiet:hover {
+  color: var(--ink);
+}
+
+.corner {
+  align-self: end;
+  width: min(300px, 100%);
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+}
+
+.corner-end {
+  justify-self: end;
+}
+
+.corner[open] {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+.corner summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.corner summary::-webkit-details-marker {
+  display: none;
+}
+
+.corner summary::after {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.corner[open] summary::after {
+  transform: rotate(225deg);
+}
+
+.corner-name,
+.corner h2.corner-group {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.corner h2.corner-group {
+  margin: 14px 0 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.corner-now {
+  flex: 1;
+  overflow: hidden;
+  font: 11.5px/1.5 var(--mono);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity,
+.corner-waiting {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity {
+  max-height: 46vh;
+  margin-top: 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.corner .happened,
+.corner .corner-task,
+.corner .strip-lane {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 7px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.corner .happened:hover,
+.corner .corner-task:hover,
+.corner .strip-lane:hover {
+  background: var(--hover);
+}
+
+.happened::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--seg-now);
+}
+
+.happened.tone-you::before { background: var(--amber-fill); }
+.happened.tone-done::before { background: var(--green); }
+.happened.tone-failed::before { background: var(--red); }
+.happened.tone-mine::before { background: var(--accent); }
+
+.happened-what {
+  flex: none;
+}
+
+.happened-words,
+.corner-words,
+.strip-state {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.corner-words {
+  color: var(--ink);
+}
+
+.happened-when {
+  color: var(--muted);
+}
+
+.corner-none {
+  margin: 0;
+  padding: 4px 7px;
+  color: var(--muted);
+}
+
+.strip-agent {
+  flex: none;
+}
+
+.strip-agent::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.strip-lane .lane {
+  display: none;
+}
+
+/* Too narrow for corners beside the composer: the pill and Sessions say the same. */
+@media (max-width: 1080px) {
+  .dock {
+    grid-template-columns: minmax(0, 700px);
+    justify-content: center;
+  }
+
+  .corner {
+    display: none;
+  }
+}
+
+@media (max-width: 1240px) {
+  .usage-provider:has(.usage-empty) {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .strip-usage {
+    display: none;
+  }
+
+  .status .limit {
+    display: block;
+  }
+}
+
+@media (max-width: 760px) {
+  .room {
+    --bar: 96px;
+  }
+
+  .topbar {
+    grid-template-columns: auto 1fr;
+    gap: 0 12px;
+    padding: 6px 14px;
+  }
+
+  html.desktop .topbar {
+    padding-top: 30px;
+  }
+
+  .needs-pill {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+
+  .commands {
+    display: none;
+  }
+
+  main {
+    padding-inline: 14px;
+  }
+
+  main.panel,
+  .panel-back {
+    width: calc(100% - 20px);
+  }
+
+  main.panel {
+    padding: 16px 14px 32px;
+  }
+
+  .dock {
+    padding: 0 12px 14px;
+  }
+
+  .composer:focus-within .composer-foot,
+  .composer.written .composer-foot {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .composer-foot > div {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .composer-foot .quiet {
+    justify-self: end;
+  }
+}
+
+/* ------------------------------------------------------------------ the empty room */
+
+.empty-stage {
+  padding: 2vh 0 0;
+  text-align: center;
+}
+
+.empty-stage h1 {
+  margin: 26px 0 10px;
+  font-size: 34px;
+  font-weight: 300;
+  line-height: 42px;
+  letter-spacing: -0.025em;
+}
+
+.empty-stage > p {
+  max-width: 54ch;
+  margin: 0 auto;
+  font-size: 14.5px;
+}
+
+.empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.empty-actions button {
+  padding: 8px 16px;
+}
+
+/* The logo's strokes, standing in their own light. */
+.stage-mark {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 24%, transparent), transparent 68%);
+}
+
+.stage-mark span {
+  position: absolute;
+  left: 48px;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+.stage-mark .stage-stem { top: 46px; width: 9px; height: 56px; }
+.stage-mark .stage-top { top: 46px; width: 52px; }
+.stage-mark .stage-middle { top: 69px; width: 32px; }
+.stage-mark .stage-foot { top: 93px; width: 45px; }
+
+.stage-mark .stage-spark {
+  top: 68px;
+  left: 89px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--amber-fill);
+  box-shadow: 0 0 18px var(--amber-fill);
+  animation: spark 4.8s ease-in-out infinite;
+}
+
+@keyframes spark {
+  50% { opacity: 0.45; box-shadow: 0 0 6px var(--amber-fill); }
+}
+
+/* What a first run still needs, as cards in a row. Until there is a run, its own buttons
+   are the way on, and it has to fit above the composer. */
+.empty-stage:has(.setup h2) > .empty-actions {
+  display: none;
+}
+
+.empty-stage:has(.setup h2) h1 {
+  margin-top: 0;
+}
+
+.empty-stage:has(.setup h2) .stage-mark {
+  margin-block: -16px -14px;
+}
+
+.setup h2 {
+  margin: 26px 0 14px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.setup-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.setup-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.setup-step strong {
+  font-size: 14.5px;
+}
+
+.setup-state {
+  order: 1;
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--amber-ink);
+  font: 500 11.5px var(--mono);
+}
+
+.setup-step.done .setup-state {
+  color: var(--green-ink);
+}
+
+.setup-step.optional .setup-state {
+  color: var(--muted);
+}
+
+.setup-step p {
+  margin: 4px 0 0;
+}
+
+.setup-step code {
+  display: block;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--sunken);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.setup-step button {
+  margin-top: 10px;
+}
+
+.setup-note {
+  margin-top: 14px;
+}
+
+@media (max-width: 760px) {
+  .setup-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-mark .stage-spark {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- type */
+
+h1 {
+  margin: 4px 0 14px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+  text-wrap: balance;
+}
+
+h2 {
+  margin: 28px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+p {
+  margin: 6px 0;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--red-ink);
+  white-space: pre-wrap;
+}
+
+.text,
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.page-head p {
+  margin-top: -8px;
+}
+
+/* What an agent wrote (a plan, a judge's notes, a message) reads as quoted prose. */
+.prose {
+  max-width: 72ch;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prose.block {
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0;
+  background: none;
+}
+
+/* ------------------------------------------------------------- controls */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 1px 1px oklch(0.2 0.02 268 / 0.06);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+button:hover {
+  background: var(--hover);
+}
+
+button:active {
+  background: var(--sunken);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+button.primary:hover {
+  background: color-mix(in oklch, var(--accent) 88%, var(--ink));
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="number"],
+select,
+textarea {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+textarea {
+  font-size: 13px;
+  resize: vertical;
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+/* --------------------------------------------------------------- cards */
+
+.card {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.card-title {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.card > .muted {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.card textarea {
+  margin-top: 10px;
+}
+
+.badge {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* One dot for a run's state, the same wherever a state is shown: running in the accent,
+   finished green, failed red, and hollow for a run its provider stopped (amber) or one
+   that ended another way. */
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 7px;
+  border-radius: 50%;
+  vertical-align: 0.05em;
+  background: var(--muted);
+}
+
+.dot-running { background: var(--seg-now); }
+.dot-finished { background: var(--green); }
+.dot-failed { background: var(--red); }
+.dot-stopped { background: transparent; box-shadow: inset 0 0 0 1.5px var(--amber); }
+.dot-idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+
+.state {
+  white-space: nowrap;
+}
+
+/* A failed run's card: what to do leads, when Elamness tries again follows, and what the
+   agent said comes last, folded when it is long. */
+.card .lead {
+  margin: 8px 0 4px;
+}
+
+.card .fact {
+  margin: 4px 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.card .said {
+  margin: 6px 0 2px;
+  color: var(--muted);
+}
+
+.card .said code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.card details.said summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.card details.said[open] summary {
+  margin-bottom: 6px;
+}
+
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+.block {
+  margin: 6px 0;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--sunken);
+}
+
+ul.plain {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.plain li {
+  margin: 2px 0;
+}
+
+.files li {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.count-added {
+  color: var(--added-ink);
+}
+
+.count-removed {
+  color: var(--removed-ink);
+}
+
+/* ------------------------------------------------------------ the diff */
+
+.diff {
+  margin: 8px 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.diff .line {
+  display: block;
+  min-height: 1.5em;
+  padding: 0 10px;
+  white-space: pre;
+}
+
+.diff .added {
+  background: var(--added-bg);
+  color: var(--added-ink);
+}
+
+.diff .removed {
+  background: var(--removed-bg);
+  color: var(--removed-ink);
+}
+
+.diff .hunk {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.diff .header {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.diff .note {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ------------------------------------------------------------- events */
+
+.events-wrap {
+  position: relative;
+}
+
+.events {
+  max-height: min(62vh, 680px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* Shown while the reader is up the list and lines keep coming; it takes them down. It
+   sticks above the foot of the window while the list runs past the window, and otherwise rests on the
+   list's bottom edge; its margins add up to no height, so showing it moves nothing. */
+.new-below {
+  position: sticky;
+  bottom: 24px;
+  z-index: 1;
+  display: block;
+  width: max-content;
+  height: 28px;
+  margin: -40px auto 12px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+}
+
+.event {
+  position: relative;
+  padding: 3px 12px 3px 26px;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.event::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 12px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.event-message {
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.event-message::before {
+  top: 0.68em;
+  background: var(--ink);
+}
+
+.event-tool {
+  color: var(--muted);
+}
+
+.event-refused,
+.event-failed,
+.event-error {
+  color: var(--red-ink);
+}
+
+.event-refused::before,
+.event-failed::before,
+.event-error::before {
+  background: var(--red);
+}
+
+.event-finished::before {
+  background: var(--green);
+}
+
+.event-verdict::before,
+.event-plan::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+
+.event-inbox::before,
+.event-note::before {
+  background: var(--amber);
+}
+
+/* --------------------------------------------------------- session list */
+
+.rows {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(132px, auto) 80px 70px minmax(90px, auto) 64px 40px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+}
+
+.rows .row.card {
+  margin: 0;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.rows .row.card + .row.card {
+  border-top: 1px solid var(--line);
+}
+
+.rows .row.card:hover {
+  background: var(--hover);
+}
+
+.row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 14px;
+  margin: 6px 0;
+}
+
+.fields dt {
+  color: var(--muted);
+}
+
+.fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* -------------------------------------------------------- Today: lanes */
+
+.lanes {
+  margin: 0 0 6px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  list-style: none;
+}
+
+.lanes li + li {
+  border-top: 1px solid var(--line);
+}
+
+.lane-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) minmax(110px, 170px) 176px 52px;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.lane-row:hover {
+  background: var(--hover);
+}
+
+.lane-agent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.lane-agent .agent-name {
+  font-weight: 600;
+}
+
+.lane-agent .muted,
+.lane-prompt,
+.lane-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lane-agent .muted {
+  font-size: 12px;
+}
+
+.lane-prompt {
+  color: var(--muted);
+}
+
+.lane-time {
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The lane: each session of the run, in order, sized by how long it took. */
+.lane {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 10px;
+}
+
+.seg {
+  height: 6px;
+  min-width: 6px;
+  border-radius: 3px;
+  background: var(--seg);
+}
+
+.seg-judge,
+.seg-plan {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--seg);
+}
+
+.seg-failed {
+  background: var(--red);
+  box-shadow: none;
+}
+
+.seg-cancelled {
+  background: var(--line);
+  box-shadow: none;
+}
+
+/* A run its provider stopped: hollow amber, as its dot is in Sessions. */
+.seg-stopped {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--amber);
+}
+
+.seg-active {
+  background: var(--seg-now);
+}
+
+.seg-judge.seg-active,
+.seg-plan.seg-active {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--seg-now);
+}
+
+.grow-1 { flex: 1 1 0; }
+.grow-2 { flex: 2 1 0; }
+.grow-3 { flex: 3 1 0; }
+.grow-4 { flex: 4 1 0; }
+.grow-5 { flex: 5 1 0; }
+.grow-6 { flex: 6 1 0; }
+
+.lane-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.lane-state {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.outcome-needs-you .lane-state {
+  color: var(--amber-ink);
+}
+
+.outcome-running .lane-state {
+  color: var(--ink);
+}
+
+.outcome-failed .lane-state {
+  color: var(--red-ink);
+}
+
+.outcome-done .lane-state {
+  color: var(--green-ink);
+}
+
+/* ----------------------------------------------------------- the form */
+
+.form {
+  display: grid;
+  gap: 14px;
+  max-width: 720px;
+}
+
+.form label {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.form .hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.form fieldset {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.form legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.form .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: normal;
+}
+
+.form .check input {
+  width: auto;
+}
+
+/* New run keeps its essential choices together and discloses optional controls. */
+.new-run {
+  max-width: 770px;
+  margin: 0 auto;
+}
+.new-run-head {
+  margin: 8px 0 20px;
+}
+.new-run-head h1 {
+  margin-bottom: 4px;
+  font-size: 26px;
+}
+.new-run-head p {
+  margin: 0;
+  font-size: 14px;
+}
+.form.run-sheet {
+  max-width: none;
+  padding: clamp(16px, 2.5vw, 28px);
+  gap: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.run-sheet label {
+  margin-bottom: 6px;
+}
+.run-sheet input[type=text], .run-sheet select, .run-sheet textarea {
+  background: var(--bg);
+}
+.run-sheet #run-prompt {
+  min-height: 88px;
+  padding: 10px 12px;
+  font: 14px/1.5 var(--font);
+}
+.run-target {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(0, 2.8fr);
+  gap: 16px;
+}
+.run-target select, .folder-input > * {
+  min-height: 36px;
+}
+.folder-input, .run-places, .folder-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.folder-input input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.folder-picker {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.folder-nav strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.folder-list {
+  list-style: none;
+  max-height: 14rem;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 0;
+}
+.folder-list button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: transparent;
+  box-shadow: none;
+}
+.folder-list button:hover, .folder-list button:focus-visible {
+  background: var(--accent-soft);
+}
+.run-places {
+  margin-bottom: 6px;
+}
+.run-options {
+  border-block: 1px solid var(--line);
+}
+.run-options > summary {
+  padding: 13px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.run-options > summary .hint {
+  margin-left: 10px;
+  font-weight: 400;
+}
+.run-option-body {
+  display: grid;
+  gap: 16px;
+  padding: 0 0 16px;
+}
+.run-option-body fieldset {
+  min-width: 0;
+}
+.run-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.run-actions button {
+  min-height: 36px;
+  padding-inline: 20px;
+}
+.run-sheet .error:empty {
+  display: none;
+}
+@media (max-width: 840px) {
+  .run-target { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .new-run-head { margin-bottom: 14px; }
+  .run-sheet .folder-input { align-items: stretch; }
+  .run-options > summary .hint { display: block; margin-left: 0; }
+  .run-actions button { width: 100%; }
+}
+
+/* ----------------------------------------------------------- scorecard */
+
+.score-wrap {
+  margin: 8px 0 14px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+table.score {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.score th,
+table.score td {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+table.score tr:last-child td {
+  border-bottom: none;
+}
+
+table.score th {
+  background: var(--sunken);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* A session's connection, its folder's budget and its model calls. */
+.calls-card {
+  min-width: 0;
+  margin: 1rem 0;
+}
+
+.calls-card h2 {
+  margin: 0 0 6px;
+}
+
+.calls-card p {
+  margin: 6px 0;
+}
+
+.budget-row .buttons input {
+  width: 8rem;
+}
+
+/* The worker and judge of one conversation, a row for each worker run. */
+table.pair td,
+table.pair tbody th {
+  white-space: normal;
+  vertical-align: top;
+}
+
+table.pair td {
+  width: 50%;
+  min-width: 14rem;
+}
+
+table.pair td > div + div {
+  margin-top: 3px;
+}
+
+.pair-tail {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 36rem;
+}
+
+/* -------------------------------------------------------- small windows */
+
+/* Between 760 and 900 pixels the five columns do not fit beside the rail. */
+@media (max-width: 900px) {
+  .lane-row {
+    grid-template-columns: 120px minmax(0, 1fr) minmax(60px, 170px) 176px 52px;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .row,
+  .lane-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .row span,
+  .lane-prompt {
+    white-space: normal;
+  }
+
+  .row .wide,
+  .lane-prompt,
+  .lane {
+    grid-column: 1 / -1;
+  }
+
+  .fields {
+    grid-template-columns: 1fr;
+  }
+
+  .fields dt {
+    margin-top: 6px;
+  }
+
+  .form .pair {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none !important;
+  }
+}
+
+/* --------------------------------------------- folded parts of a review */
+
+.card-details {
+  margin-top: 8px;
+}
+
+.card-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.card-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-details > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 160ms var(--ease);
+}
+
+.card-details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.card-details[open] > summary {
+  margin-bottom: 6px;
+}
+
+/* --------------------------------------------- lane outcomes, in words */
+
+.lane-state {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.lane-detail {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.usage-blocked {
+  color: var(--amber-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lane-detail.lane-warn {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+
+.notice-repeat {
+  border: 1px solid color-mix(in oklch, var(--amber) 45%, var(--line));
+  background: var(--amber-soft);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+
+.notice-repeat code {
+  overflow-wrap: anywhere;
+}
+
+.outcome-accepted .lane-state {
+  color: var(--green-ink);
+}
+
+.outcome-finished .lane-state,
+.outcome-sent-back .lane-state,
+.outcome-rejected .lane-state,
+.outcome-dismissed .lane-state {
+  color: var(--ink);
+}
+
+/* ------------------------------------------- the usage, at the top */
+
+.usage-provider {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.usage-provider + .usage-provider {
+  border-inline-start: 1px solid var(--line-strong);
+  padding-inline-start: 14px;
+}
+
+.usage-agent {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.usage-empty {
+  color: var(--muted);
+}
+
+/* A run of this agent stopped on its sign-in or its credits, which only you can fix. */
+.usage-problem {
+  color: var(--red-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.usage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage.stale {
+  opacity: 0.55;
+}
+
+.usage.level-warn .usage-text {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+
+.usage.level-critical .usage-text {
+  color: var(--red-ink);
+  font-weight: 600;
+}
+
+/* A ring that fills clockwise with use: a conic gradient with the middle covered. */
+.ring {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-color, var(--seg-now)) calc(var(--p, 0) * 1%), var(--line-strong) 0);
+}
+
+.ring::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+.level-warn .ring {
+  --ring-color: var(--amber);
+}
+
+.level-critical .ring {
+  --ring-color: var(--red);
+}
+
+/* The page sets no inline style, so each percent is a class. */
+.p-0{--p:0}.p-1{--p:1}.p-2{--p:2}.p-3{--p:3}.p-4{--p:4}.p-5{--p:5}.p-6{--p:6}.p-7{--p:7}.p-8{--p:8}.p-9{--p:9}
+.p-10{--p:10}.p-11{--p:11}.p-12{--p:12}.p-13{--p:13}.p-14{--p:14}.p-15{--p:15}.p-16{--p:16}.p-17{--p:17}.p-18{--p:18}.p-19{--p:19}
+.p-20{--p:20}.p-21{--p:21}.p-22{--p:22}.p-23{--p:23}.p-24{--p:24}.p-25{--p:25}.p-26{--p:26}.p-27{--p:27}.p-28{--p:28}.p-29{--p:29}
+.p-30{--p:30}.p-31{--p:31}.p-32{--p:32}.p-33{--p:33}.p-34{--p:34}.p-35{--p:35}.p-36{--p:36}.p-37{--p:37}.p-38{--p:38}.p-39{--p:39}
+.p-40{--p:40}.p-41{--p:41}.p-42{--p:42}.p-43{--p:43}.p-44{--p:44}.p-45{--p:45}.p-46{--p:46}.p-47{--p:47}.p-48{--p:48}.p-49{--p:49}
+.p-50{--p:50}.p-51{--p:51}.p-52{--p:52}.p-53{--p:53}.p-54{--p:54}.p-55{--p:55}.p-56{--p:56}.p-57{--p:57}.p-58{--p:58}.p-59{--p:59}
+.p-60{--p:60}.p-61{--p:61}.p-62{--p:62}.p-63{--p:63}.p-64{--p:64}.p-65{--p:65}.p-66{--p:66}.p-67{--p:67}.p-68{--p:68}.p-69{--p:69}
+.p-70{--p:70}.p-71{--p:71}.p-72{--p:72}.p-73{--p:73}.p-74{--p:74}.p-75{--p:75}.p-76{--p:76}.p-77{--p:77}.p-78{--p:78}.p-79{--p:79}
+.p-80{--p:80}.p-81{--p:81}.p-82{--p:82}.p-83{--p:83}.p-84{--p:84}.p-85{--p:85}.p-86{--p:86}.p-87{--p:87}.p-88{--p:88}.p-89{--p:89}
+.p-90{--p:90}.p-91{--p:91}.p-92{--p:92}.p-93{--p:93}.p-94{--p:94}.p-95{--p:95}.p-96{--p:96}.p-97{--p:97}.p-98{--p:98}.p-99{--p:99}
+.p-100{--p:100}
+
+/* Cost details use the same surfaces and tabular numbers as the scorecard. */
+.coding-cost, .benchmark-cost { min-width: 0; margin: 1rem 0; }
+.coding-cost h2, .benchmark-cost h2 { margin: 0; }
+.benchmark-cost > label { display: block; margin: 0.45rem 0; }
+.benchmark-cost input[type=file] { max-width: 100%; margin-bottom: .45rem; }
+.bench-file, .cost-title { display: flex; gap: .7rem; flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
+.bench-file { margin-top: .7rem; overflow-wrap: anywhere; }
+.cost-title strong, .bench-measures dd, .coding-cost td:last-child { font-variant-numeric: tabular-nums; }
+.bench-measures { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; border-block: 1px solid var(--line); padding: .8rem 0; }
+.bench-measures dt { color: var(--muted); font-size: .85rem; }
+.bench-measures dd { font-size: 1.15rem; font-weight: 600; margin: .15rem 0 0; }
+.bench-rates { display: flex; flex-wrap: wrap; gap: .75rem; margin: .8rem 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.bench-rates label { display: grid; gap: .25rem; font-size: .85rem; }
+.bench-rates input { width: 8.5rem; max-width: 100%; }
+.coding-cost details, .benchmark-cost details { margin: .6rem 0; }
+.coding-cost [role=status] { margin-inline-start: .5rem; }
+
+/* ------------------------------------------------------ evals and insights */
+
+.page-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+
+.since {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.evals-folder + .evals-folder {
+  margin-top: 30px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.evals-folder h2 {
+  margin-bottom: 0;
+}
+
+.evals-path {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+table.evals th[scope],
+table.evals tbody th {
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.evals-agent {
+  display: block;
+}
+
+.evals-note {
+  display: block;
+  color: var(--amber-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* A bar that fills to a share; the count sits beside it, so color is never the only sign. */
+.meter {
+  display: inline-block;
+  width: 56px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 3px;
+  background: var(--line);
+  vertical-align: 1px;
+  overflow: hidden;
+}
+
+.meter-fill,
+.share-fill {
+  display: block;
+  width: calc(var(--p, 0) * 1%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--seg-now);
+}
+
+.task-prompt {
+  max-width: 420px;
+}
+
+.task-prompt button {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outcome::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.outcome-solved {
+  color: var(--green-ink);
+}
+
+.outcome-solved::before {
+  background: var(--green);
+}
+
+.outcome-failed {
+  color: var(--red-ink);
+}
+
+.outcome-failed::before {
+  background: var(--red);
+}
+
+.outcome-pending::before {
+  background: var(--seg-now);
+}
+
+.outcome-no_result,
+.outcome-not_started,
+.outcome-ungraded {
+  color: var(--muted);
+}
+
+.notes {
+  margin: 18px 0 26px;
+  font-size: 12px;
+}
+
+.notes p {
+  margin: 2px 0;
+}
+
+.insights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.insight {
+  margin: 0;
+  min-width: 0;
+}
+
+.insight h2 {
+  margin: 0 0 2px;
+}
+
+.insight > p.muted {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+}
+
+.insight .score-wrap {
+  margin-bottom: 0;
+  box-shadow: none;
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  margin: 4px 0 12px;
+}
+
+.figure {
+  display: grid;
+  gap: 1px;
+}
+
+.figure strong {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure span {
+  font-size: 12px;
+}
+
+.share {
+  height: 8px;
+  margin: 0 0 6px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.share-fill {
+  background: var(--amber);
+}
+
+.insight-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.insight-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.insight-list li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.insight-list code {
+  flex: 1 1 100%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.insight-list li > span:first-child {
+  flex: 1 1 100%;
+}
+
+.insight-list .muted {
+  flex: 1 1 auto;
+  font-size: 12px;
+}
+
+/* What is kept of each folder stands beside its button. What deleting it would do goes on a
+   line of its own, before the buttons that decide. */
+.copies-list {
+  margin-top: 14px;
+}
+
+.copies-list li > span:first-child,
+.copies-list li > .muted {
+  flex: 1 1 14rem;
+}
+
+.copies-list li > .copies-said {
+  flex: 1 1 100%;
+  margin: 6px 0 2px;
+  color: var(--ink);
+}
+
+.copies-list li > .copies-said:empty {
+  flex: none;
+  margin: 0;
+}
+
+.copies-list li > .buttons {
+  margin-top: 2px;
+}
+
+.daemon-stop > p {
+  margin: 14px 0 8px;
+}
+
+.daemon-stop > p:empty {
+  margin: 0 0 14px;
+}
+
+.since {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.since select {
+  width: auto;
+}
+
+.task-prompt button,
+.insight p > button.link {
+  font-family: var(--font);
+}
+
+.insight table.score th,
+.insight table.score td {
+  padding: 6px 10px;
+}
+
+/* ---------------------------- Today's queue, keys, held decisions, the command list */
+
+/* With more than one item waiting, the queue sits beside the item in hand. */
+.today.split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.queue {
+  position: sticky;
+  top: 12px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.queue-pick {
+  display: grid;
+  grid-template-columns: 10px auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.queue-row.in-hand .queue-pick {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.queue-kind {
+  font-weight: 600;
+}
+
+.queue-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.queue-row.in-hand .queue-title {
+  color: var(--ink);
+}
+
+/* What the work was asked for in, under its state: several reviews can read the same. */
+.queue-about {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.queue-when {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.queue-row.held .queue-when {
+  color: var(--amber-ink);
+}
+
+.mark {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.mark-failed {
+  background: var(--red);
+}
+
+/* A stopped run: two bars, not a dot, so its state is not told by colour alone. */
+.mark-stopped {
+  width: 8px;
+  border-radius: 1px;
+  background: linear-gradient(to right, var(--amber) 0 3px, transparent 3px 5px, var(--amber) 5px 8px);
+}
+
+.hand .card {
+  margin-bottom: 0;
+}
+
+/* The item in hand prints each decision's key on its button. */
+.in-hand button[aria-keyshortcuts]::after,
+.held-note button[aria-keyshortcuts]::after,
+.flash button[aria-keyshortcuts]::after,
+.empty-actions button[aria-keyshortcuts]::after,
+.keys-line kbd,
+.commands kbd,
+.palette kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  margin-left: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: 500 10.5px/15px var(--mono);
+  text-align: center;
+  color: var(--muted);
+}
+
+.in-hand button[aria-keyshortcuts]::after,
+.held-note button[aria-keyshortcuts]::after,
+.flash button[aria-keyshortcuts]::after,
+.empty-actions button[aria-keyshortcuts]::after {
+  content: attr(aria-keyshortcuts);
+  content: attr(aria-keyshortcuts) / "";
+}
+
+.in-hand button[aria-keyshortcuts="Shift+A"]::after {
+  content: "⇧A";
+  content: "⇧A" / "";
+}
+
+.in-hand button[aria-keyshortcuts="Shift+B"]::after {
+  content: "⇧B";
+  content: "⇧B" / "";
+}
+
+.flash button[aria-keyshortcuts="Shift+O"]::after {
+  content: "⇧O";
+  content: "⇧O" / "";
+}
+
+.in-hand button.primary[aria-keyshortcuts]::after {
+  border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
+  color: var(--accent-ink);
+}
+
+.flash button[aria-keyshortcuts]::after {
+  border-color: color-mix(in srgb, var(--bg) 40%, transparent);
+  color: inherit;
+}
+
+/* A decision about to be sent: what it is, a bar that runs out, and Undo. */
+.held-note {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 8px 10px 10px;
+  border-radius: 7px;
+  background: var(--amber-soft);
+  overflow: hidden;
+}
+
+.held-note::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--amber);
+  transform-origin: left;
+  animation: hold-runs-out 5s linear forwards;
+}
+
+@keyframes hold-runs-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.held-words {
+  font-weight: 600;
+}
+
+.keys-hint {
+  margin-top: 2px;
+}
+
+.palette-host {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: var(--scrim);
+}
+
+.palette-host[hidden] {
+  display: none;
+}
+
+.palette {
+  width: min(560px, calc(100vw - 32px));
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  overflow: hidden;
+}
+
+.palette-input {
+  border: none !important;
+  border-bottom: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  padding: 12px 14px !important;
+  font-size: 15px;
+}
+
+.palette-input:focus-visible {
+  outline: none;
+}
+
+.palette-list {
+  max-height: min(60vh, 420px);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.palette-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.palette-option.active {
+  background: var(--accent-soft);
+}
+
+.palette-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.palette-empty {
+  padding: 10px;
+}
+
+@media (max-width: 1080px) {
+  .today.split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Stacked, the item in hand comes first, so the decision stays in view; the rest of
+     the queue follows it. */
+  .today.split .hand {
+    order: -1;
+  }
+
+  .queue {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .held-note::after {
+    animation: none;
+    transform: scaleX(0.5);
+  }
+}
+
+/* ------------------------------------------------------------- Today's stage */
+
+/* Data reads in mono: ids, times, counts and costs line up and read as exact. */
+time,
+.data,
+.queue-when,
+.lane-time,
+.happened-when {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.today-page {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.today-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  max-width: 760px;
+  margin: 6px auto 18px;
+}
+
+.today-page:has(.today.split) .today-head {
+  max-width: none;
+}
+
+.today-head h1 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 26px;
+  letter-spacing: -0.015em;
+}
+
+.today-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sending {
+  color: var(--amber-ink);
+  font-size: 12px;
+}
+
+.pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pager-step {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.pager-step:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.pager-at {
+  min-width: 5ch;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+
+.switch button {
+  padding: 2px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.switch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow);
+}
+
+/* The stack: the card in hand stands in the middle, and each other item is a sliver
+   behind it, two at most. One item alone stands the same way, with nothing behind. */
+.today.stack,
+.today.single {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.today.stack .hand,
+.today.single .hand {
+  position: relative;
+  isolation: isolate;
+  padding-bottom: 20px;
+}
+
+.today.stack .card.in-hand,
+.today.single .card.in-hand {
+  position: relative;
+  z-index: 1;
+  padding: 18px 22px 16px;
+  border-radius: var(--radius-stage);
+  box-shadow: var(--stage-lift);
+}
+
+.today.stack .card.in-hand .card-title,
+.today.single .card.in-hand .card-title {
+  font-size: 15.5px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+}
+
+.today.stack .card.in-hand:focus {
+  outline: none;
+}
+
+.today.stack .card.in-hand:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 3px;
+}
+
+.today.stack .hand.behind-1::before,
+.today.stack .hand.behind-2::before,
+.today.stack .hand.behind-2::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 18px 14px 10px;
+  border: 1px solid var(--peek-line);
+  border-radius: var(--radius-stage);
+  background: var(--peek);
+  box-shadow: var(--shadow);
+}
+
+.today.stack .hand.behind-2::after {
+  z-index: -1;
+  inset: 34px 28px 0;
+  opacity: 0.7;
+}
+
+.card-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* How a card comes to hand: from below for the next one, from above going back, up off
+   the stack after a decision, and rising onto an empty stage. A redraw does not move. */
+@keyframes card-next {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
+}
+
+@keyframes card-back {
+  from { opacity: 0; transform: translateY(-12px) scale(0.985); }
+}
+
+@keyframes card-forward {
+  from { opacity: 0; transform: translateY(16px) scale(0.965); }
+}
+
+@keyframes card-arrive {
+  from { opacity: 0; transform: translateY(18px) scale(0.98); }
+}
+
+.card.enter-next { animation: card-next var(--page) var(--ease) both; }
+.card.enter-back { animation: card-back var(--page) var(--ease) both; }
+.card.enter-forward { animation: card-forward var(--page) var(--ease) both; }
+.card.enter-arrive { animation: card-arrive var(--arrive) var(--ease) both; }
+
+.keys-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  max-width: 760px;
+  margin: 10px auto 0;
+  font-size: 12px;
+}
+
+.keys-line kbd {
+  margin: 0 4px 0 0;
+}
+
+.keys-line kbd + kbd {
+  margin-left: -1px;
+}
+
+/* What runs, and what ran today, sit below the stage, quieter than it. */
+.today-page .lane-section h2 {
+  max-width: 980px;
+  margin: 36px auto 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.today-page.empty .lane-section:first-of-type h2 {
+  margin-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.enter-next,
+  .card.enter-back,
+  .card.enter-forward,
+  .card.enter-arrive {
+    animation: none;
+  }
+}
+
+/* A review's facts at a glance, under its title: words first, a mark beside a state. */
+.glance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+
+.glance-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.glance-item .data {
+  font-size: 11.5px;
+}
+
+.glance-item.tone-pass::before,
+.glance-item.tone-fail::before,
+.glance-item.tone-wait::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.glance-item.tone-pass::before {
+  background: var(--green);
+}
+
+.glance-item.tone-fail::before {
+  background: var(--red);
+}
+
+.glance-item.tone-wait::before {
+  background: var(--amber);
+}
+
+/* What the task asked for, as the judge went through it: the state in words, then the thing. */
+.asked {
+  margin: 6px 0;
+}
+
+.asked li {
+  display: grid;
+  grid-template-columns: 6.6em 1fr;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.asked-state {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.asked .tone-fail .asked-state {
+  color: var(--red-ink);
+}
+
+.asked .tone-wait .asked-state {
+  color: var(--amber-ink);
+}
+
+/* A line that asks for care before a decision, in words, with the waiting colour. */
+.warn-line {
+  color: var(--amber-ink);
+}
+
+/* ------------------------------------------------ the decision card on the stage */
+
+.today-page {
+  display: flex;
+  flex-direction: column;
+  max-width: 1040px;
+}
+
+/* The stage takes the room between the top and the composer, with the card in its
+   middle; today's runs fold away below. */
+.today-page > .today,
+.today-page > .empty-stage {
+  margin-block: auto;
+}
+
+.today-page {
+  min-height: calc(100vh - var(--bar) - var(--foot));
+}
+
+.today-head {
+  width: 100%;
+  margin-block: 4px 12px;
+}
+
+.today-head h1 {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.today.stack,
+.today.single {
+  width: 100%;
+}
+
+/* The kind and where it came from on one line, then the title, then the rest. */
+article.card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 12px;
+  padding: 18px 22px 0;
+  border-radius: var(--radius-stage);
+}
+
+article.card > * {
+  grid-column: 1 / -1;
+}
+
+article.card > .card-head {
+  display: contents;
+}
+
+article.card .badge {
+  display: inline-flex;
+  grid-row: 1;
+  grid-column: 1;
+  align-items: center;
+  align-self: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+article.card .badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+article.card > .card-meta {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: center;
+  margin: 0;
+}
+
+/* What was asked, as the person wrote it: two lines at most, and all of it on hover. */
+article.card > .card-asked {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  margin: 0 0 6px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+article.card .card-title,
+.today.stack .card.in-hand .card-title,
+.today.single .card.in-hand .card-title {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin: 14px 0 4px;
+  font-size: 20px;
+  font-weight: 550;
+  line-height: 27px;
+  letter-spacing: -0.015em;
+}
+
+.today.stack .card.in-hand,
+.today.single .card.in-hand {
+  padding: 20px 24px 0;
+}
+
+.card-foot {
+  margin: 16px -22px 0;
+  padding: 14px 22px 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-stage) var(--radius-stage);
+  background: var(--surface);
+}
+
+.today .in-hand .card-foot {
+  position: sticky;
+  bottom: calc(var(--foot) - 12px);
+  z-index: 2;
+  margin-inline: -24px;
+  padding-inline: 24px;
+}
+
+.card-foot textarea {
+  min-height: 46px;
+  margin: 0;
+  padding: 11px 18px;
+  border-radius: 22px;
+  background: var(--bg);
+}
+
+/* It grows with what is written, never with the keyboard: a box that shrinks when a
+   button below it is pressed moves the button from under the click. */
+.card-foot textarea {
+  field-sizing: content;
+  max-height: 40vh;
+}
+
+.card-foot .buttons {
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.card-foot > .buttons:first-child,
+.card-foot > .error:empty + .buttons {
+  margin-top: 0;
+}
+
+.card-foot textarea ~ .buttons {
+  margin-top: 12px !important;
+}
+
+.card-foot .buttons button {
+  padding: 8px 15px;
+  border-radius: 11px;
+  font-size: 13.5px;
+}
+
+.card-foot .held-note {
+  margin-top: 0;
+}
+
+.today-more {
+  margin-top: 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.today-more:not(:has(h2)) {
+  visibility: hidden;
+}
+
+.today-more > summary {
+  display: inline-block;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.today-more > section {
+  color: var(--ink);
+  text-align: left;
+}
+
+.today-page .today-more h2 {
+  margin-top: 16px;
+}
+
+/* The command list, in the same glass as the composer. */
+.palette {
+  padding: 12px;
+  border-radius: 20px;
+}
+
+.palette .palette-input {
+  border: 1.5px solid var(--accent) !important;
+  border-radius: 13px !important;
+  background: var(--bg);
+  box-shadow: 0 0 26px -8px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.palette-list {
+  padding: 8px 0 0;
+}
+
+.palette-option {
+  padding: 9px 13px;
+  border-radius: 10px;
+}

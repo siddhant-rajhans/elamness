@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="light dark">
+    <title>Elamness</title>
+    <link rel="icon" type="image/png" href="/mark.png">
+    <link rel="stylesheet" href="/app.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="room">
+      <header class="topbar" data-tauri-drag-region>
+        <div class="topbar-start" data-tauri-drag-region>
+          <div class="brand" data-tauri-drag-region>
+            <img class="mark" src="/mark.png" alt="" width="22" height="22"
+                 draggable="false" data-tauri-drag-region>
+            <span>Elamness</span>
+          </div>
+          <div class="strip-usage" id="strip-usage"></div>
+        </div>
+        <button type="button" class="needs-pill" id="strip-needs" title="Open Today"></button>
+        <div class="topbar-end" data-tauri-drag-region>
+          <nav class="tabs" id="tabs" aria-label="Views" hidden>
+          <button type="button" class="tab" id="tab-inbox" title="Today (1)">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 11.5h3.6l1.4 2.2h4l1.4-2.2H17M3.8 5.4 3 11.5v3.3c0 .7.5 1.2 1.2 1.2h11.6c.7 0 1.2-.5 1.2-1.2v-3.3l-.8-6.1c-.1-.6-.6-1-1.2-1H5c-.6 0-1.1.4-1.2 1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            <span class="tab-label unseen">Today</span>
+            <span class="count" id="count-inbox" hidden></span>
+          </button>
+          <button type="button" class="tab" id="tab-sessions" title="Sessions (2)">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h7M4 15h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="14.5" cy="10" r="1.6" fill="currentColor"/></svg>
+            <span class="tab-label unseen">Sessions</span>
+          </button>
+          <button type="button" class="tab" id="tab-run" title="New run (3)">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span class="tab-label unseen">New run</span>
+          </button>
+          <button type="button" class="tab" id="tab-score" title="Evals (4)">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15.5V10M10 15.5V5M15 15.5V8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span class="tab-label unseen">Evals</span>
+          </button>
+          <button type="button" class="tab" id="tab-insights" title="Insights (5)">
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 6.4V10l2.6 1.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="tab-label unseen">Insights</span>
+          </button>
+          </nav>
+          <button type="button" class="commands" id="open-commands" title="Commands and keys">
+            <span class="unseen">Commands</span>
+            <kbd>⌘K</kbd>
+          </button>
+        </div>
+      </header>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+      <div class="content">
+        <button type="button" class="panel-back" id="panel-back" title="Back to Today (Esc)">‹ Today</button>
+        <main id="main">
+          <p class="muted">Loading.</p>
+        </main>
+      </div>
+      <div class="flash" id="flash" role="alert" hidden></div>
+      <footer class="dock" id="strip" hidden>
+        <details class="corner" id="corner-activity">
+          <summary><span class="corner-name">Activity</span> <span class="corner-now" id="activity-now"></span></summary>
+          <ol class="activity" id="activity"></ol>
+        </details>
+        <div class="composer" id="composer"></div>
+        <details class="corner corner-end" id="corner-tasks">
+          <summary><span class="corner-name">Tasks</span> <span class="corner-now" id="tasks-now"></span></summary>
+          <h2 class="corner-group">Waiting on you</h2>
+          <ul class="corner-waiting" id="corner-waiting"></ul>
+          <h2 class="corner-group">Working</h2>
+          <div class="strip-runs" id="strip-runs"></div>
+        </details>
+      </footer>
+      <div class="palette-host" id="palette" hidden></div>
+    </div>
+  </body>
+</html>

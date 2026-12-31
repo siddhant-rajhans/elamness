@@ -1,0 +1,79 @@
+# Elamness License 1.0
+
+Copyright 2026 Siddhant Rajhans. All rights not granted here are reserved.
+
+## 1. Agreement
+
+These terms are both obligations and conditions of every permission below. By copying, running or changing the software you agree to them, for yourself and for the organization you do it for. If you do not agree, you have no permission to use the software.
+
+## 2. Free use
+
+You may use the software without paying if you use it:
+
+- as an individual, for yourself, for study or for work that is not for an organization above the limits below; or
+- for an organization that has no more than 5 people **and** had less than 1,000,000 USD in revenue in its last financial year **and** has raised less than 1,000,000 USD in total.
+
+People are everyone who works for the organization, as an owner, employee, contractor or intern, full time or part time, whether or not they use the software. An organization is counted together with every organization that controls it, that it controls, or that is under the same control.
+
+## 3. Paid use
+
+Any other organization needs a paid license from the licensor, in writing, before it uses the software. It may first try the software for 30 days in a row, once, without paying. An organization that grows past a limit in section 2 has 30 days to get a paid license or stop.
+
+Use by one person for the benefit of an organization is use by that organization, also on that person's own computer or account.
+
+An organization that used the software without the paid license it needed owes the licensor's list price for the whole time it did, or a reasonable price where none was listed, beside anything else the law gives the licensor.
+
+## 4. What always needs a separate written license
+
+Whatever your size, you may not, without a separate written license from the licensor:
+
+- provide a product or service that competes with the software, or with a product the licensor makes with it, even free of charge;
+- offer the software, or a large part of what it does, to others as a hosted or managed service;
+- sell, rent or sublicense the software, or put it into a product or service that you charge for;
+- use the source code of the software to train, tune or test a machine learning model that is offered to others.
+
+Using the software to run coding agents on your own code, or on your client's code, is none of these.
+
+## 5. Credit
+
+- Every copy, changed or not, must keep these terms, the copyright line above, and the line "Elamness by Siddhant Rajhans" where the software shows it.
+- Anything you give or show to others that contains the software or a part of it must say "Uses Elamness by Siddhant Rajhans", with a link to the project, where its users can readily see it.
+- You may not remove, hide or change this credit, nor suggest that the licensor made or supports your version.
+
+Code and other work that agents make while you run them through the software is yours. This section asks for no credit in it.
+
+## 6. Changes
+
+You may change the software for a use these terms permit. If you give a changed version to others, it must be under these terms, free of charge, with its source code, under a different name, and with a clear note that you changed it. You give the licensor a permanent, worldwide, free license to use, change, sell and relicense the changes you give to others.
+
+## 7. Name
+
+These terms give no right to the name Elamness, its logo or the licensor's name, except for the credit in section 5. An organization with a paid license agrees that the licensor may name it as a customer, unless the paid license says otherwise.
+
+## 8. Showing that you comply
+
+If the licensor asks in writing, an organization must say in writing within 14 days how many people it has, whether it is within the limits of section 2, and how it uses the software.
+
+## 9. Patents
+
+The licensor permits you to use the licensor's patents only as far as using the software as these terms allow needs it. This ends at once if you or your organization claim that the software infringes a patent.
+
+## 10. When permission ends
+
+If you break these terms, your permission ends. It comes back if it was the first time and you correct everything, including what you owe, within 14 days of being told in writing. After that, you must stop using the software and delete your copies. Sections 3, 5, 6 and 10 to 13 go on.
+
+## 11. No warranty, no liability
+
+As far as the law allows, the software comes as it is, without any warranty, and the licensor is not liable to you for any damage that comes from it or from these terms, under any legal claim. The software starts programs of other makers that can change and delete files; you are responsible for what you let them do.
+
+## 12. Other versions
+
+Each version of the software comes under the terms it was released with. The licensor may release later versions under other terms, and may give anyone other terms.
+
+## 13. Law
+
+The law of the State of New Jersey, USA, applies, and its courts decide disputes, unless the law where you live does not allow that choice. If a part of these terms cannot be enforced, the rest stays in force. Nothing here limits rights the law gives you that cannot be limited, such as fair use.
+
+The **licensor** is Siddhant Rajhans. The **software** is Elamness: its source code, programs and documentation, and any part of them. Parts made by others are under their own licenses, named in `THIRD-PARTY.txt`.
+
+Paid licenses, their prices and how to reach the licensor: <https://github.com/siddhant-rajhans/elamness/blob/main/docs/paid-licence.md>

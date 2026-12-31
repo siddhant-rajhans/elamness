@@ -1,0 +1,31 @@
+name: Feature request
+description: Something Elamness should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See the [project plan](https://github.com/siddhant-rajhans/elamness/blob/main/docs/prd.md) for work already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The work you were doing and where Elamness got in the way or fell short.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: What you would like to happen. Commands or screens you have in mind are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
+  - type: input
+    id: agents
+    attributes:
+      label: Agents you use
+      description: For example Claude Code, Codex, or another CLI.

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Elamness</title>
+    <link rel="stylesheet" href="start.css">
+    <script src="start.js" defer></script>
+  </head>
+  <body>
+    <div class="titlebar" data-tauri-drag-region></div>
+    <main class="start" id="start-page" data-tauri-drag-region>
+      <img class="mark" src="mark.png" alt="" width="64" height="64"
+           draggable="false" data-tauri-drag-region>
+      <h1 id="title">Connecting to Elamness</h1>
+      <p class="lead" id="lead">Looking for the daemon on this computer.</p>
+
+      <section class="panel" id="offline" hidden>
+        <p class="managed" id="managed" hidden>This window follows the daemon you started in a terminal. Run its daemon line there again; this page connects by itself.</p>
+        <div class="buttons">
+          <button type="button" class="primary" id="start">Start Elamness</button>
+          <button type="button" id="retry">Try Again</button>
+        </div>
+        <p class="error" id="error" role="alert" hidden></p>
+        <dl class="facts">
+          <dt>State folder</dt>
+          <dd id="home"></dd>
+          <dt>Port</dt>
+          <dd id="port"></dd>
+          <dt>In a terminal</dt>
+          <dd><code id="command"></code> <button type="button" class="link" id="copy">Copy</button></dd>
+        </dl>
+        <p class="note" id="start-note">Start Elamness runs the daemon in the background, so agents find the same tools as in a terminal. It keeps running after you quit this app.</p>
+      </section>
+
+      <div class="spinner" id="spinner" aria-hidden="true"></div>
+    </main>
+  </body>
+</html>

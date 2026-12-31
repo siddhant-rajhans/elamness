@@ -1,0 +1,58 @@
+name: windows-installer
+
+# The one download for Windows: built, installed, used and removed on a machine without the
+# tools it was built with. Not published anywhere: it is kept with the run for two weeks.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    # Windows minutes count double; CONTRIBUTING.md says when to ask for them.
+    if: >-
+      github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]')
+      || contains(github.event.head_commit.message, '[windows]')
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]')) && '["windows-latest", "windows-11-arm"]' || '["windows-11-arm"]') }}
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mxc
+        with:
+          path: ~/AppData/Local/Programs/elamness
+          key: mxc-${{ runner.arch }}-${{ hashFiles('tools/build_mxc.py') }}
+      - if: steps.mxc.outputs.cache-hit != 'true'
+        run: python tools/build_mxc.py
+      - run: uv run --no-project python tools/build_runtime.py desktop/src-tauri/runtime
+      - run: npm ci
+        working-directory: desktop
+      - run: npx tauri build --config src-tauri/with-runtime.json
+        working-directory: desktop
+      # The installed one must not find what this machine built.
+      - run: Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\elamness"
+        shell: pwsh
+      - run: python tools/try_installer.py "desktop/src-tauri/target/release/bundle/nsis/*-setup.exe" --git
+        env:
+          PYTHONUTF8: "1"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Elamness-${{ runner.arch }}-setup
+          path: desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          retention-days: 14

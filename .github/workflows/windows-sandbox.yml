@@ -1,0 +1,81 @@
+name: windows-sandbox
+
+# The sandbox for checks on Windows, built from its source and attacked, by an administrator
+# and by an ordinary account. GitHub's x64 machines run Windows Server 2025, which does not
+# have what it needs, so this runs on Windows 11 on ARM.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real:
+    # Windows minutes count double; CONTRIBUTING.md says when to ask for them.
+    if: >-
+      github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]')
+      || contains(github.event.head_commit.message, '[windows]')
+    name: windows-11-arm
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    env:
+      ELAMNESS_REQUIRE_SANDBOX: "1"
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: mxc
+        with:
+          path: ~/AppData/Local/Programs/elamness
+          key: mxc-${{ runner.arch }}-${{ hashFiles('tools/build_mxc.py') }}
+      - if: steps.mxc.outputs.cache-hit != 'true'
+        run: python tools/build_mxc.py
+      - run: uv sync --locked
+      - run: uv run elam sandbox
+      - run: uv run pytest tests/test_sandbox_windows.py -v --durations 8
+      - name: The same from an account that is not an administrator
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $word = "Aa1!" + [guid]::NewGuid().ToString("N").Substring(0, 10)
+          net user elamplain $word /add
+          $base = "C:\elamplain"
+          New-Item -ItemType Directory $base | Out-Null
+          git clone -q . "$base\source"
+          Copy-Item (Get-Command uv).Source $base
+          Copy-Item "$env:LOCALAPPDATA\Programs\elamness" "$base\sandbox" -Recurse
+          icacls $base /grant "elamplain:(OI)(CI)F" /T /Q | Out-Null
+          @"
+          @echo off
+          set PATH=$base;$base\sandbox;%PATH%
+          set USERPROFILE=C:\Users\elamplain
+          set HOMEPATH=\Users\elamplain
+          set USERNAME=elamplain
+          set APPDATA=C:\Users\elamplain\AppData\Roaming
+          set LOCALAPPDATA=C:\Users\elamplain\AppData\Local
+          set TEMP=C:\Users\elamplain\AppData\Local\Temp
+          set TMP=C:\Users\elamplain\AppData\Local\Temp
+          set PYTHONUTF8=1
+          set ELAMNESS_REQUIRE_SANDBOX=1
+          set UV_PYTHON=3.13
+          set GIT_CONFIG_COUNT=1
+          set GIT_CONFIG_KEY_0=safe.directory
+          set GIT_CONFIG_VALUE_0=*
+          cd /d $base\source
+          whoami /groups | findstr S-1-5-32-544 && echo AN ADMINISTRATOR && exit 9
+          uv sync --locked && uv run elam sandbox && uv run pytest tests/test_sandbox_windows.py -v --durations 8
+          echo ended %ERRORLEVEL%
+          "@ | Set-Content "$base\run.cmd" -Encoding ascii
+          $who = New-Object pscredential("elamplain", (ConvertTo-SecureString $word -AsPlainText -Force))
+          $p = Start-Process cmd.exe -ArgumentList "/c $base\run.cmd > $base\out.txt 2>&1" -Credential $who -LoadUserProfile -WorkingDirectory $base -PassThru
+          if (-not $p.WaitForExit(900000)) { "it did not end"; $p.Kill($true) }
+          Get-Content "$base\out.txt" -Encoding utf8
+          if (-not (Select-String -Path "$base\out.txt" -Pattern "^ended 0" -Quiet)) { exit 1 }

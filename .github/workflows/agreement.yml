@@ -1,0 +1,27 @@
+name: contributor agreement
+
+# Whoever opens a pull request has a line in CONTRIBUTORS.md: that line is the signature.
+# It only reads the pull request's files, and gets no secret and no right to write.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  signed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for the author in CONTRIBUTORS.md
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if grep -qiF "| @$AUTHOR |" CONTRIBUTORS.md; then
+            echo "@$AUTHOR has signed."
+          else
+            echo "::error::Please read docs/contributor-agreement.md and add your line to CONTRIBUTORS.md."
+            exit 1
+          fi

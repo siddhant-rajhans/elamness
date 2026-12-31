@@ -1,0 +1,33 @@
+; The sentences of Tauri's installer for Windows, from its languages/English.nsh (Tauri is
+; MIT OR Apache-2.0), several of them our own: closing Elamness's window leaves it running as
+; an icon, so "close it first" would not say how; an update needs nothing removed first; and
+; what the uninstaller calls the application data is the web view's folder, nothing of the
+; person's. tests/test_installer_look.py names every sentence the installer asks for.
+LangString addOrReinstall ${LANG_ENGLISH} "Install it again"
+LangString alreadyInstalled ${LANG_ENGLISH} "Already Installed"
+LangString alreadyInstalledLong ${LANG_ENGLISH} "${PRODUCTNAME} ${VERSION} is already installed. Choose what to do, then Next."
+LangString appRunning ${LANG_ENGLISH} "The {{product_name}} app is open. Quit it from its icon near the clock, then try again."
+LangString noPermissionToCloseApp ${LANG_ENGLISH} "This account may not close the {{product_name}} app. Quit it from its icon near the clock, then try again."
+LangString appRunningOkKill ${LANG_ENGLISH} "The {{product_name}} app is open, if only as an icon near the clock. OK closes it and goes on."
+LangString chooseMaintenanceOption ${LANG_ENGLISH} "Choose what to do."
+LangString chooseHowToInstall ${LANG_ENGLISH} "Choose how you want to install ${PRODUCTNAME}."
+LangString createDesktop ${LANG_ENGLISH} "Create desktop shortcut"
+LangString dontUninstall ${LANG_ENGLISH} "Install this one over it"
+LangString dontUninstallDowngrade ${LANG_ENGLISH} "Do not uninstall (Downgrading without uninstall is disabled for this installer)"
+LangString failedToKillApp ${LANG_ENGLISH} "The {{product_name}} app could not be closed. Quit it from its icon near the clock, then try again."
+LangString installingWebview2 ${LANG_ENGLISH} "Installing WebView2..."
+LangString newerVersionInstalled ${LANG_ENGLISH} "A newer version of ${PRODUCTNAME} is installed. This older one may not know all that the newer one wrote in your log. Cancel keeps the newer one."
+LangString older ${LANG_ENGLISH} "older"
+LangString olderOrUnknownVersionInstalled ${LANG_ENGLISH} "An $R4 version of ${PRODUCTNAME} is installed. Your log and your work stay either way. Choose what to do, then Next."
+LangString silentDowngrades ${LANG_ENGLISH} "Downgrades are disabled for this installer, can't proceed with the silent installer, please use the graphical interface installer instead.$\n"
+LangString unableToUninstall ${LANG_ENGLISH} "Unable to uninstall!"
+LangString uninstallApp ${LANG_ENGLISH} "Uninstall ${PRODUCTNAME}"
+LangString uninstallBeforeInstalling ${LANG_ENGLISH} "Remove it first, then install this one"
+LangString unknown ${LANG_ENGLISH} "unknown"
+LangString webview2AbortError ${LANG_ENGLISH} "Failed to install WebView2! The app can't run without it. Try restarting the installer."
+LangString webview2DownloadError ${LANG_ENGLISH} "Error: Downloading WebView2 Failed - $0"
+LangString webview2DownloadSuccess ${LANG_ENGLISH} "WebView2 bootstrapper downloaded successfully"
+LangString webview2Downloading ${LANG_ENGLISH} "Downloading WebView2 bootstrapper..."
+LangString webview2InstallError ${LANG_ENGLISH} "Error: Installing WebView2 failed with exit code $1"
+LangString webview2InstallSuccess ${LANG_ENGLISH} "WebView2 installed successfully"
+LangString deleteAppData ${LANG_ENGLISH} "Also delete the cache of its window. Your log and your work stay."

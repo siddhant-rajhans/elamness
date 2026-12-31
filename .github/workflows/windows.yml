@@ -1,0 +1,49 @@
+# Elamness on Windows. Its own file, so that it can be asked for on its own.
+name: windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Windows minutes count double; CONTRIBUTING.md says when to ask for them.
+    if: >-
+      github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]')
+      || contains(github.event.head_commit.message, '[windows]')
+    name: windows, python ${{ matrix.python }}, autocrlf ${{ matrix.python == '3.14' }}, part ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Git for Windows writes CRLF into checkouts unless told otherwise, so one Python
+        # keeps that and one does not.
+        python: ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]')) && '["3.11", "3.14"]' || '["3.14"]') }}
+        part: [1, 2, 3, 4]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - run: git config --global core.autocrlf ${{ matrix.python == '3.14' }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked
+      # First and by themselves: what keeps an agent from outliving its run or deciding.
+      # The temporary folder is named: the usual one has a short name (RUNNER~1) in it.
+      - if: matrix.part == 1
+        run: >-
+          uv run pytest --basetemp ${{ runner.temp }}/first
+          tests/test_windows.py tests/test_system.py tests/test_procs.py
+      - run: uv run pytest --basetemp ${{ runner.temp }}/all --continue-on-collection-errors
+        if: ${{ !cancelled() }}
+        env:
+          ELAMNESS_TEST_PART: ${{ matrix.part }}/4

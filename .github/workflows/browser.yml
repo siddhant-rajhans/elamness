@@ -1,0 +1,35 @@
+name: browser
+
+# The web screen, opened in a real browser. Kept apart from ci.yml because it needs
+# one more package and a browser, which the hosted runners already have.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-screen:
+    name: web screen, chrome on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]')) && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+    env:
+      UV_PYTHON: "3.13"
+      ELAMNESS_BROWSER_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked --group browser
+      - run: uv run pytest tests/test_web_browser.py -v

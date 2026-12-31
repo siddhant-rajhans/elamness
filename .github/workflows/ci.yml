@@ -1,0 +1,64 @@
+name: ci
+
+# Every push gets the oldest and the newest Python on Linux, the cheapest machine. A commit
+# with "[all checks]" in its message gets the rest. CONTRIBUTING.md says why.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all checks]'))
+          && '[{"os": "ubuntu-latest", "python": "3.11"}, {"os": "ubuntu-latest", "python": "3.12"},
+          {"os": "ubuntu-latest", "python": "3.13"}, {"os": "ubuntu-latest", "python": "3.14"},
+          {"os": "macos-latest", "python": "3.13"}]'
+          || '[{"os": "ubuntu-latest", "python": "3.11"}, {"os": "ubuntu-latest", "python": "3.14"}]') }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install bubblewrap and allow user namespaces
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor, and
+          # bubblewrap needs them. Lift the limit where the setting exists.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bwrap --version
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - name: Tests
+        # The sandbox tests fail instead of skipping when no sandbox can start. On Linux
+        # the sandbox mounts its scratch directory over /tmp, so pytest works elsewhere
+        # or a test of a wall under /tmp would pass without the wall.
+        env:
+          ELAMNESS_REQUIRE_SANDBOX: "1"
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            uv run pytest --basetemp "$RUNNER_TEMP/pytest"
+          else
+            uv run pytest
+          fi

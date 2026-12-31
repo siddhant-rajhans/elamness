@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/siddhant-rajhans/elamness/security/advisories/new
+    about: Please report it privately, not in an issue. SECURITY.md says what to send.
+  - name: How to contribute
+    url: https://github.com/siddhant-rajhans/elamness/blob/main/CONTRIBUTING.md
+    about: Set up a copy to work in, and send a change.
