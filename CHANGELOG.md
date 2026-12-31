@@ -7,6 +7,7 @@ What changed, newest first. Elamness is early: the API and the event fields may 
 - **Find out whether a skill helps, on your own work.** `elam trial run SKILL` takes tasks you gave an agent before, runs each again a few times with the skill and a few times without it, and lets each task's own check say which runs pass. Then it says whether the difference is one to rely on, or could well be luck. It says what that takes before anything is spent, asks again if the runs cost twice as much, leaves 20% of your plan alone and touches nothing in your project. On the web screen it is under Evals. [docs/skill-trials.md](docs/skill-trials.md) has an example, and says what the answer does and does not mean.
 - `npm ci` works in a check started with `--check-network` when a package is not on your computer yet. It stopped, and npm said that files in its cache belong to root: its usual place for them is one that the sandbox keeps commands from writing to.
 - **The real Claude Code has run through Elamness on Windows,** on Windows 11 and on Windows Server, with a stand-in in place of its model: its edits, refusals, one-time approvals and the benchmark of runs that go wrong. Nothing had to be changed for it. [docs/windows.md](docs/windows.md#claude-code) says what was tried. The same trials run every week with the newest Claude Code and Codex.
+- After an update, while the daemon you started before it still runs, a command that is new to that daemon says so and what to do. It said only "Not Found".
 
 ## 0.1.4, 31 December 2026
 

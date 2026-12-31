@@ -29,6 +29,7 @@ from .repetition import FAILED_AT, WORKED_AT, Repeats
 from .state import COPIES_DAYS
 from .words import at_work, counted, noun, plural
 
+HEALTH = "/v1/health"
 REQUEST_TIMEOUT = 60.0
 # For what reads or deletes whole folders of copies, which may be large.
 COPIES_TIMEOUT = 1800.0
@@ -49,6 +50,10 @@ class CliError(Exception):
 class NotRunning(CliError):
     def __init__(self) -> None:
         super().__init__("the Elamness daemon is not running; start it with: elam daemon")
+
+
+class NoSuchRoute(CliError):
+    """The daemon does not know what it was asked for."""
 
 
 class Client:
@@ -125,7 +130,18 @@ class Client:
             raise CliError(f"could not reach the daemon: {exc}") from None
         finally:
             connection.close()
-        return _payload(response.status, raw)
+        try:
+            return _payload(response.status, raw)
+        except NoSuchRoute:
+            if path == HEALTH:
+                raise
+            version = self.request("GET", HEALTH).get("version")
+            if version == __version__:
+                raise
+            raise NoSuchRoute(
+                f"the daemon still runs Elamness {version}, which cannot do this, and this elam "
+                f"is {__version__}. Stop it with: elam stop, and start it again as it says"
+            ) from None
 
     def events(self, *, after: int = 0, session_id: str | None = None) -> Iterator[dict[str, Any]]:
         """Follow the event stream. Ends when the daemon closes it or goes quiet."""
@@ -165,7 +181,10 @@ def _payload(status: int, raw: bytes) -> dict[str, Any]:
     if status >= 400:
         error = payload.get("error") if isinstance(payload, dict) else None
         message = error.get("message") if isinstance(error, dict) else None
-        raise CliError(message or f"the daemon answered {status}")
+        # A thing that is not there has a code of its own; this is an address nobody knows.
+        unknown = status == 404 and isinstance(error, dict) and error.get("code") == "http_error"
+        kind = NoSuchRoute if unknown else CliError
+        raise kind(message or f"the daemon answered {status}")
     return payload if isinstance(payload, dict) else {}
 
 
@@ -598,7 +617,7 @@ def _show_demo(home: Path, browser: bool) -> None:
     while True:
         try:
             client = Client(home)
-            client.request("GET", "/v1/health")
+            client.request("GET", HEALTH)
             break
         except CliError:
             if time.monotonic() > until:
@@ -654,7 +673,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
     answer: dict[str, Any] = {"stopping": False}
     try:
         client = _client(args)
-        health = client.request("GET", "/v1/health")
+        health = client.request("GET", HEALTH)
         working = health.get("at_work")
         if working is None:
             raise CliError(
@@ -710,7 +729,7 @@ def _daemon_line(args: argparse.Namespace, health: dict[str, Any], port: int) ->
 
 def cmd_status(args: argparse.Namespace) -> int:
     client = _client(args)
-    health = client.request("GET", "/v1/health")
+    health = client.request("GET", HEALTH)
     harnesses = client.request("GET", "/v1/harnesses")["harnesses"]
     if _emit(args, {"health": health, "harnesses": harnesses}):
         return 0
@@ -821,7 +840,7 @@ def _sandbox_result_line(result: sandbox.SandboxResult, timeout: float) -> str:
 
 def cmd_open(args: argparse.Namespace) -> int:
     client = _client(args)
-    client.request("GET", "/v1/health")  # says so plainly when the daemon is not running
+    client.request("GET", HEALTH)  # says so plainly when the daemon is not running
     url = client.page_url()
     if args.print:
         print(url)
@@ -1616,7 +1635,7 @@ def _follow_trial(client: Client, trial_id: str, args: argparse.Namespace, after
 
 def _last_seq(client: Client) -> int:
     """The newest place in the log, taken before asking for what is then followed."""
-    return int(client.request("GET", "/v1/health")["last_seq"])
+    return int(client.request("GET", HEALTH)["last_seq"])
 
 
 def _print_trial(detail: dict[str, Any]) -> None:

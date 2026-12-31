@@ -71,6 +71,25 @@ def test_status_goes_on_without_what_an_older_daemon_cannot_say(
     assert "mock     yes" in elam("status")
 
 
+def test_an_older_daemon_that_does_not_know_a_command_is_named(
+    elam: Elam, daemon: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # After an update the new elam meets the daemon that was started before it.
+    monkeypatch.setattr("elamness.daemon.app.__version__", "0.1.4")
+    with pytest.raises(cli.NoSuchRoute) as said:
+        daemon.client.request("GET", "/v1/not-yet")
+    assert "the daemon still runs Elamness 0.1.4, which cannot do this" in str(said.value)
+    assert f"this elam is {cli.__version__}" in str(said.value)
+    assert "elam stop" in str(said.value)
+    # What is only not there says so itself, whatever the daemon's version.
+    assert "Elamness 0.1.4" not in elam("show", "ses_none", code=1)
+
+
+def test_an_address_nobody_knows_is_not_blamed_on_the_version(daemon: Running) -> None:
+    with pytest.raises(cli.NoSuchRoute, match="^Not Found$"):
+        daemon.client.request("GET", "/v1/not-yet")
+
+
 def test_status_shows_the_daemon_and_its_agents(elam: Elam, daemon: Running) -> None:
     out = elam("status")
     assert f"running on 127.0.0.1:{daemon.port}" in out
