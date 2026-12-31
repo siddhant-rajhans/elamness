@@ -550,7 +550,7 @@ async def test_a_merge_needs_git_2_38_and_a_fast_forward_does_not(
     assert refs(repo) == before
 
 
-async def test_no_git_identity_ends_in_error_with_gits_words(
+async def test_no_git_identity_ends_in_error_with_what_to_type(
     make_core: Callable[..., Core], repo: Path
 ) -> None:
     git(repo, "config", "--unset", "user.name")
@@ -560,7 +560,9 @@ async def test_no_git_identity_ends_in_error_with_gits_words(
     root, _ = await accepted(core, repo)
     before = refs(repo)
     found = await land(core, root)
-    assert found.status == "error" and "git could not make the commit" in str(found.why)
+    assert found.status == "error" and "git has no name and email" in str(found.why)
+    assert 'git config --global user.name "Your Name"' in str(found.why)
+    assert "git config --global user.email you@example.com" in str(found.why)
     assert any("user.email" in line or "identity" in line for line in found.git_lines)
     assert refs(repo) == before
 

@@ -894,7 +894,7 @@ class LandingManager:
         )
         if made.code != 0 or not made.first:
             lines = made.lines()
-            return GitFailure("git could not make the commit: " + "; ".join(lines[:3]), lines)
+            return GitFailure(_why_no_commit(lines), lines)
         return made.first
 
     def _join(self, landing: LandingView, plan: _Plan, commit: str, name: str) -> _Joined:
@@ -1317,6 +1317,18 @@ class NothingNew(ElamError):
 class GitFailure:
     why: str
     lines: list[str]
+
+
+def _why_no_commit(lines: list[str]) -> str:
+    """Why git made no commit. A name and an email that were never set are what someone new
+    to git meets here, so that is said with what to type; the rest is said in git's words."""
+    if any("tell me who you are" in line for line in lines):
+        return (
+            "git has no name and email to put on a commit yet; set them with: "
+            'git config --global user.name "Your Name", and: '
+            "git config --global user.email you@example.com"
+        )
+    return "git could not make the commit: " + "; ".join(lines[:3])
 
 
 @dataclass

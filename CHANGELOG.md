@@ -2,6 +2,10 @@
 
 What changed, newest first. Elamness is early: the API and the event fields may still change from one version to the next, though logs written by older versions keep replaying.
 
+## Not released yet
+
+- `elam land` says what to type when git has no name and email on this computer yet. It showed the start of git's own message, which broke off before the commands.
+
 ## 0.1.3, 30 December 2026
 
 The first public version. The versions below it were private; what they changed is kept here for the record.

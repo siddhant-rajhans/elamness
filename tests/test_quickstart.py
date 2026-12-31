@@ -120,6 +120,9 @@ def tour(
         (work / name).mkdir()
         git(work / name, "init", "-q", "-b", "main")
         git(work / name, "commit", "-q", "--allow-empty", "-m", "first")
+        # Landing commits as the person. This machine may have no name set, as CI has none.
+        git(work / name, "config", "user.name", "Person")
+        git(work / name, "config", "user.email", "person@example.invalid")
     monkeypatch.chdir(work / "demo")
     return Tour(start_daemon(), work, work / "demo", capsys)
 
