@@ -74,7 +74,6 @@ jobs:
         run: npm install --global @openai/codex@latest && codex --version
       - run: claude --version
       - run: uv sync --locked
-      - run: uv run elam agents
       - run: uv run pytest tests/test_standin_agents.py -v -rs ${{ runner.os == 'Windows' && '-k claude' || '' }}
       - name: Runs that go wrong
         if: ${{ !cancelled() }}

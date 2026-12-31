@@ -14,6 +14,7 @@ unless a `script` is given, which decides each Messages API answer from the requ
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -36,6 +37,14 @@ class Refusal:
 # {"type": "text", "text"}), or an error.
 Answer = str | list[dict[str, Any]] | Refusal
 Script = Callable[[dict[str, Any]], Answer]
+
+
+class _Server(ThreadingHTTPServer):
+    """A program that is stopped drops its connections: no fault here, and not worth a word."""
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class StandIn:
@@ -70,7 +79,7 @@ class StandIn:
         self.openai_usage = openai_usage or {"input_tokens": 1000, "output_tokens": 10}
         self.requests: list[dict[str, Any]] = []
         self._lock = threading.Lock()
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
+        self._server = _Server(("127.0.0.1", 0), _handler(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     @property
