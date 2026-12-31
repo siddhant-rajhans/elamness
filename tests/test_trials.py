@@ -329,6 +329,33 @@ async def test_a_task_whose_check_fails_even_on_the_work_that_passed(
     assert failed.why and "failed in a fresh copy: no such package" in failed.why
 
 
+async def test_what_one_copy_fetched_is_there_for_the_next(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[Path, list[int]] = {}
+    real = sandbox.run
+
+    async def run(argv: list[str], **options: Any) -> sandbox.SandboxResult:
+        done = await real(argv, **options)
+        if scratch := options.get("scratch"):
+            fetched = (scratch / sandbox.CACHE / "npm" / "log").read_text()
+            seen.setdefault(scratch, []).append(len(fetched.split()))
+        return done
+
+    monkeypatch.setattr(sandbox, "run", run)
+    bench = make_bench()
+    await bench.did()
+    setup = 'mkdir -p "$npm_config_cache" && echo x >> "$npm_config_cache/log"'
+    trial = await bench.begin(setup=setup)
+    assert trial.status == "ready"
+    assert list(seen.values()) == [[1, 2]], "the two copies its check was tried in"
+    assert not any(scratch.exists() for scratch in seen), "not kept while it waits for a yes"
+    await bench.go(trial)
+    assert trial.status == "finished"
+    assert list(seen.values()) == [[1, 2], [*range(1, len(trial.runs) + 1)]]
+    assert not any(scratch.exists() for scratch in seen)
+
+
 async def test_it_looks_for_as_many_tasks_as_it_needs(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench()
     good = [await bench.did(f"!skill tidy\ntask {number}") for number in range(2)]

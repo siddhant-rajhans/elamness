@@ -2464,7 +2464,9 @@ class SessionManager:
         """The limit on checks running at once, for anything else that runs a check."""
         return self._slots()
 
-    async def run_command(self, setup: dict[str, Any], folder: Path) -> sandbox.SandboxResult:
+    async def run_command(
+        self, setup: dict[str, Any], folder: Path, scratch: Path | None = None
+    ) -> sandbox.SandboxResult:
         """The person's check command, in `folder`: the one place a session's check runs, and
         what a trial runs before its sessions."""
         return await sandbox.run(
@@ -2476,6 +2478,7 @@ class SessionManager:
             network=bool(setup.get("network")),
             unsandboxed=bool(setup.get("unsandboxed")),
             max_output=checking.OUTPUT_KEPT,
+            scratch=scratch,
         )
 
     async def _check_steps(self, running: _Check) -> None:

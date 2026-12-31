@@ -14,11 +14,18 @@ Three kinds of test:
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import http.server
+import io
+import json
 import os
 import re
+import shutil
 import socket
 import stat
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -578,14 +585,14 @@ def test_a_command_killed_by_a_signal_reports_it(tmp_path: Path) -> None:
 
 def _spy_scratch(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     made: list[Path] = []
-    real = sandbox._make_scratch
+    real = sandbox.make_scratch
 
     def spy() -> Path:
         path = real()
         made.append(path)
         return path
 
-    monkeypatch.setattr(sandbox, "_make_scratch", spy)
+    monkeypatch.setattr(sandbox, "make_scratch", spy)
     return made
 
 
@@ -622,6 +629,45 @@ def test_the_scratch_directory_is_removed_on_a_timeout_and_on_an_error(
     assert len(made) == 2 and not any(path.exists() for path in made)
 
 
+@pytest.mark.parametrize("network", [True, False])
+def test_only_a_command_with_the_network_gets_caches_to_fetch_into(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, network: bool
+) -> None:
+    made = _spy_scratch(monkeypatch)
+    result = _run(
+        ["sh", "-c", 'echo "$npm_config_cache|$PIP_CACHE_DIR|$UV_CACHE_DIR"'],
+        folder=tmp_path,
+        state_home=tmp_path / "s",
+        unsandboxed=True,
+        network=network,
+    )
+    own = f"{made[0]}/.cache"
+    assert result.output == (f"{own}/npm|{own}/pip|{own}/uv\n" if network else "||\n")
+
+
+def test_of_a_scratch_directory_that_is_given_only_the_caches_stay(tmp_path: Path) -> None:
+    scratch, outside = sandbox.make_scratch(), tmp_path / "outside"
+    outside.mkdir(mode=0o755)
+    line = (
+        'cd "$TMPDIR" && test ! -e left && echo x >> "$XDG_CACHE_HOME/log" && '
+        'cat "$XDG_CACHE_HOME/log" && mkdir left && touch file left/in && chmod 0 left && '
+        f'ln -s "{outside}" link'
+    )
+    for number in (1, 2):
+        result = _run(
+            ["sh", "-c", line],
+            folder=tmp_path,
+            state_home=tmp_path / "s",
+            unsandboxed=True,
+            scratch=scratch,
+        )
+        assert result.output == "x\n" * number
+        assert [path.name for path in scratch.iterdir()] == [sandbox.CACHE]
+    assert stat.S_IMODE(outside.stat().st_mode) == 0o755, "nobody followed the link"
+    sandbox.remove_scratch([scratch])
+    assert not scratch.exists()
+
+
 def test_only_what_earlier_daemons_of_the_same_state_directory_left_is_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -630,12 +676,12 @@ def test_only_what_earlier_daemons_of_the_same_state_directory_left_is_removed(
     precious.mkdir(mode=0o755)
     monkeypatch.setattr(tempfile, "tempdir", str(folder))
     monkeypatch.setattr(procs, "_mine", "ab" * 10)
-    left = sandbox._make_scratch()
+    left = sandbox.make_scratch()
     (left / "locked").mkdir()
     (left / "locked" / "file").write_text("x")
     (left / "locked").chmod(0)
     monkeypatch.setattr(procs, "_mine", "cd" * 10)
-    another = sandbox._make_scratch()
+    another = sandbox.make_scratch()
     # By a name like ours: a file, and a link that somebody put there to have more removed.
     (folder / "elam-ababab-file").write_text("x")
     (folder / "elam-ababab-link").symlink_to(precious)
@@ -889,6 +935,55 @@ def test_real_the_scratch_directory_is_tmpdir_and_goes(
     expected = "/tmp" if LINUX else str(made[0])
     assert result.output == f"hi\n{expected}\n"
     assert not made[0].exists()
+
+
+@pytest.mark.skipif(shutil.which("npm") is None, reason="npm is not installed")
+def test_real_npm_fetches_what_no_cache_has(host: Path) -> None:
+    """From a registry of this test's own. npm keeps what it fetches in the person's home,
+    where nothing in the sandbox may write, and stops when it cannot."""
+    folder, state = _project(host)
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+        for name, text in (
+            ("package.json", '{"name": "leftish", "version": "1.0.0", "main": "index.js"}'),
+            ("index.js", f"module.exports = '{os.urandom(8).hex()}'\n"),  # so no cache has it
+        ):
+            entry = tarfile.TarInfo(f"package/{name}")
+            entry.size = len(text)
+            archive.addfile(entry, io.BytesIO(text.encode()))
+    asked: list[str] = []
+
+    class Registry(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(packed.getvalue())))
+            self.end_headers()
+            self.wfile.write(packed.getvalue())
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    digest = base64.b64encode(hashlib.sha512(packed.getvalue()).digest()).decode()
+    where = f"http://127.0.0.1:{server.server_port}/leftish-1.0.0.tgz"
+    top = {"name": "app", "version": "1.0.0", "dependencies": {"leftish": "1.0.0"}}
+    its = {"version": "1.0.0", "resolved": where, "integrity": f"sha512-{digest}"}
+    lock = {**top, "lockfileVersion": 3, "packages": {"": top, "node_modules/leftish": its}}
+    (folder / "package.json").write_text(json.dumps(top))
+    (folder / "package-lock.json").write_text(json.dumps(lock))
+    install = ["npm", "ci", "--no-audit", "--no-fund"]
+    scratch = sandbox.make_scratch()
+    try:
+        for _ in range(2):
+            result = _boxed(install, folder, state, network=True, scratch=scratch)
+            assert result.exit_code == 0, result.output
+            assert (folder / "node_modules" / "leftish" / "index.js").is_file()
+    finally:
+        server.shutdown()
+        sandbox.remove_scratch([scratch])
+    assert asked == ["/leftish-1.0.0.tgz"], "the second one had it from the first"
 
 
 def _listener() -> tuple[socket.socket, list[bool]]:

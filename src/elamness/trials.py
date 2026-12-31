@@ -156,6 +156,9 @@ class TrialManager:
         self._beside: set[asyncio.Task[Any]] = set()
         # Copies being made or looked at, which no session in the log names yet.
         self._using: set[str] = set()
+        # For a trial whose copies are got ready by a command: where that keeps what it fetched,
+        # so that only the first copy waits for it. Gone when the trial rests.
+        self._fetched: dict[str, Path] = {}
         # How many runs are being got ready, and when each one under way began, by the clock
         # of the event loop.
         self._coming = 0
@@ -413,6 +416,10 @@ class TrialManager:
                     self._end(trial, IMPOSSIBLE, what_failed(exc))
                 elif trial.open:
                     self._pause(trial, Answer(NO_ANSWER, what_failed(exc)))
+        finally:
+            fetched = self._fetched.pop(trial.id, None)
+            if fetched is not None:
+                await asyncio.to_thread(sandbox.remove_scratch, [fetched])
 
     def _on_event(self, _event: Event) -> None:
         """Something happened: wake the drivers, once for all that happens in one go. Safe from
@@ -576,7 +583,9 @@ class TrialManager:
             copy = await asyncio.to_thread(write)
         if trial.setup:
             asked = {"command": trial.setup, "timeout": SETUP_SECONDS, "network": True}
-            done = await self._sessions.run_command(asked, copy.cwd)
+            if trial.id not in self._fetched:
+                self._fetched[trial.id] = await asyncio.to_thread(sandbox.make_scratch)
+            done = await self._sessions.run_command(asked, copy.cwd, self._fetched[trial.id])
             if done.exit_code != 0:
                 said = short(checking.tail(done.output, OUTPUT_KEPT), 300)
                 raise ElamError(f"`{trial.setup}` failed in a fresh copy: {said or 'no message'}")
@@ -613,6 +622,7 @@ class TrialManager:
         finally:
             if coming is not None:
                 coming.cancel()
+                await asyncio.wait([coming])  # it may still be ending its command
 
     def _came(self, _task: asyncio.Task[Any]) -> None:
         self._coming -= 1

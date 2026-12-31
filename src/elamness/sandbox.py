@@ -11,7 +11,8 @@ The contract, on every platform:
 - Reads: everything the person can read, except Elamness's state directory. A folder
   that lives inside the state directory (a workspace) stays readable.
 - Writes: only the folder and a scratch directory made for this run, which is also
-  its TMPDIR. On Linux the scratch directory is also `/tmp`.
+  its TMPDIR. On Linux the scratch directory is also `/tmp`. A caller may hand one
+  command's on to its next, with nothing left in it but the caches.
 - The protected names at the top of the folder (`.git` and the rest of
   `protected.PROTECTED_NAMES`) stay read-only.
 - No network unless asked for.
@@ -72,6 +73,11 @@ EXIT_POLL_SECONDS = 0.05
 TREE_EVERY_SECONDS = 2.0  # how often a running check's processes are noted
 READ_CHUNK = 65536
 DEFAULT_MAX_OUTPUT = 20_000
+# The caches in the scratch directory: XDG_CACHE_HOME, and what those package managers are
+# told that do not go by it, or not on every system. Their usual place is the person's own,
+# where a command cannot write: npm then stops, and says that files there belong to root.
+CACHE = ".cache"
+FETCHERS = {"npm_config_cache": "npm", "PIP_CACHE_DIR": "pip", "UV_CACHE_DIR": "uv"}
 # Characters that could end a quoted path in the macOS profile, or start a new line in
 # it. A path holding one is refused on every platform, so the contract is the same.
 # A backslash separates folders on Windows, where no sandbox profile is written.
@@ -657,7 +663,7 @@ def _scratch_names(marks: str) -> str:
     return f"elam-{marks[:6]}-"
 
 
-def _make_scratch() -> Path:
+def make_scratch() -> Path:
     """A private directory for one run, owner-only."""
     names = _scratch_names(procs.own_marks())
     path = Path(os.path.realpath(tempfile.mkdtemp(prefix=names)))
@@ -681,6 +687,18 @@ def remove_scratch(paths: Iterable[Path]) -> None:
     for path in paths:
         with contextlib.suppress(OSError):
             _remove_tree(path)
+
+
+def _keep_caches(scratch: Path) -> None:
+    """Remove all that a command left in its scratch directory but the caches."""
+    with contextlib.suppress(OSError):
+        with os.scandir(scratch) as found:
+            left = [entry for entry in found if entry.name != CACHE]
+        for entry in left:
+            if entry.is_dir(follow_symlinks=False):
+                _remove_tree(Path(entry.path))
+            else:
+                os.unlink(entry.path)
 
 
 def _remove_tree(path: Path) -> None:
@@ -727,6 +745,7 @@ async def run(
     network: bool = False,
     unsandboxed: bool = False,
     max_output: int = DEFAULT_MAX_OUTPUT,
+    scratch: Path | None = None,
 ) -> SandboxResult:
     """Run `argv` in `folder` inside the sandbox and say how it ended.
 
@@ -734,7 +753,9 @@ async def run(
     /dev/null and standard error is merged into standard output. Only the last
     `max_output` bytes are kept, and all of them are counted. On a timeout the
     process group is asked to stop, then made to. The scratch directory is removed on
-    every way out. With no usable sandbox this raises, unless `unsandboxed` is set.
+    every way out; of one that is given (`make_scratch`), the caches stay for the next
+    command that gets it, and the caller removes it. With no usable sandbox this raises,
+    unless `unsandboxed` is set.
     """
     argv = [str(arg) for arg in argv]
     if not argv:
@@ -751,15 +772,17 @@ async def run(
             raise ElamError(
                 f"no usable sandbox: {info.why or 'none found'}" + (f"; {hint}" if hint else "")
             )
-    scratch = _make_scratch()
+    given = scratch is not None
+    scratch = scratch or make_scratch()
     try:
-        cache = scratch / ".cache"
-        cache.mkdir(mode=0o700)
+        (scratch / CACHE).mkdir(mode=0o700, exist_ok=True)
         spec = SandboxSpec(real_folder, scratch, Path(state_home), network)
         # Under bubblewrap the scratch directory is mounted at /tmp.
         bwrap = info is not None and info.kind == KIND_BWRAP
         inside = Path("/tmp") if bwrap else scratch
-        full_env = {**env, "TMPDIR": str(inside), "XDG_CACHE_HOME": str(inside / ".cache")}
+        full_env = {**env, "TMPDIR": str(inside), "XDG_CACHE_HOME": str(inside / CACHE)}
+        if network:  # so it may fetch packages; one without reads those the person has
+            full_env |= {name: str(inside / CACHE / its) for name, its in FETCHERS.items()}
         if system.WINDOWS:
             full_env |= {"TEMP": str(inside), "TMP": str(inside)}
         if info is None:
@@ -781,7 +804,10 @@ async def run(
                 raise ElamError(f"the sandbox did not start the command: {why}")
         return result
     finally:
-        _remove_tree(scratch)
+        if given:
+            _keep_caches(scratch)
+        else:
+            _remove_tree(scratch)
 
 
 async def _execute(
