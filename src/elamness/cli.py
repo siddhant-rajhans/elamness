@@ -1707,6 +1707,13 @@ def cmd_trial_tasks(args: argparse.Namespace) -> int:
         print(f"no past task in {found['folder']} can be run again")
     for why, count in found["others"].items():
         print(f"{plural(count, 'other conversation')} cannot be: {why}")
+    if found["tasks"]:
+        print("\ntry a skill on them: elam trial run SKILL")
+    else:
+        print(
+            "\nwork you start with a check can be, once it has run, for example:\n"
+            '  elam run --check "pytest -q" "fix the parser"'
+        )
     return 0
 
 

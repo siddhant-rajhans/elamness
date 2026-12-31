@@ -170,7 +170,7 @@ async def test_why_a_conversation_cannot_be_run_again(work: Path, repo: Path) ->
     rig = Rig(work)
     root = rig.state.sessions[await past(rig, repo)]
     for change, why in (
-        ({"check": None}, "it had no check"),
+        ({"check": None}, "there was no check"),
         ({"role": "judge"}, "a judge only reads"),
         ({"trial_id": "trl_1"}, "itself a run of a trial"),
         ({"copies_deleted_at": "2026-12-31T00:00:00Z"}, "has deleted its copies"),
@@ -191,7 +191,7 @@ async def test_why_the_others_in_a_folder_cannot_be_is_counted(work: Path, repo:
     old.copies_deleted_at = "2026-12-31T00:00:00Z"
     found = list(pasttasks.others(rig.state, str(repo)).items())
     assert [count for _, count in found] == [2, 1]
-    assert "had no check" in found[0][0] and "has deleted its copies" in found[1][0]
+    assert "was no check" in found[0][0] and "has deleted its copies" in found[1][0]
     assert pasttasks.others(rig.state, str(work)) == {}
 
 

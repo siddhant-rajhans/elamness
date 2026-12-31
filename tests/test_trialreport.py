@@ -217,6 +217,18 @@ def test_which_tests_a_check_got_is_said_before_it_runs_and_not_beside_its_resul
     ]
 
 
+def test_how_a_task_went_ends_the_sentence_that_asked_for_it() -> None:
+    asked = ["Make it 0.", "x" * 200, "Why is it 0?"]
+    state, one = State(), trial([task(n, prompt=what) for n, what in enumerate(asked, 1)])
+    for number in (1, 2, 3):
+        ran(state, one, number, WITH, [PASSED])
+    one.status = "running"
+    ends = [line[-30:] for line in all_of(state, one).split("\n")[2:]]
+    assert ends[0].endswith("task 1: Make it 0: 1 of 1 with it"[-30:])
+    assert ends[1].endswith("xx...: 1 of 1 with it")
+    assert ends[2].endswith("Why is it 0?: 1 of 1 with it")
+
+
 @pytest.mark.parametrize(
     ("has", "lacks", "words"),
     [

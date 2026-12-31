@@ -207,7 +207,10 @@ def _each_task(trial: TrialView) -> list[str]:
         said = {side: passes(trial, task["number"], side) for side in SIDES}
         went = ", ".join(f"{ok} of {runs} {side} it" for side, (ok, runs) in said.items() if runs)
         note = f" ({task['why']})" if task.get("why") and not (went and task.get("tests")) else ""
-        lines.append(f"{_asked(task)}{note}" + (f": {went}" if went else ""))
+        asked = _asked(task)
+        if went and not note and not asked.endswith("..."):
+            asked = asked.rstrip(".")  # what follows is the rest of the sentence
+        lines.append(f"{asked}{note}" + (f": {went}" if went else ""))
     return lines
 
 

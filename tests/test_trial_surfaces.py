@@ -40,6 +40,7 @@ def tidy(tmp_path: Path) -> str:
 def test_a_trial_from_the_terminal(elam: Elam, repo: Path, past: str, tidy: str) -> None:
     out = elam("trial", "tasks", "-C", str(repo))
     assert past in out and "2 tries" in out and "!skill tidy" in out
+    assert out.endswith("try a skill on them: elam trial run SKILL\n")
 
     out = elam("trial", "run", tidy, "-C", str(repo))
     lines = out.split("\n")
@@ -109,7 +110,8 @@ def test_a_trial_that_cannot_be_made_says_why(elam: Elam, repo: Path, tidy: str)
     )
     out = elam("trial", "tasks", "-C", str(repo))
     assert f"no past task in {repo} can be run again" in out
-    assert "1 other conversation cannot be: it had no check" in out
+    assert "1 other conversation cannot be: there was no check, and only a check can say" in out
+    assert 'elam run --check "pytest -q"' in out
     elam("run", "mock", "-C", str(repo), "--check", "true", "--check-unsandboxed", "easy")
     out = elam("trial", "run", tidy, "-C", str(repo), code=1)
     assert f"task 1 cannot be used: {trials.PASSES_ALREADY}" in out

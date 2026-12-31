@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { byLabel, eventStream, installPage, press, reply, settle } from "./fakepage.mjs";
+import { pastTaskWords } from "./logic.js";
 
 const { ids, later } = installPage("#token=t0k3n-0123456789-abcdefghijklmnopqrstuvwxyz");
 const { main } = { main: ids.main };
@@ -50,7 +51,7 @@ const past = {
     { session_id: "ses_p1", prompt: "fix the cart " + SCRIPT, harness: "claude", tries: 2, solved: true, created_at: "2026-12-30T10:00:00Z" },
     { session_id: "ses_p3", prompt: "never worked", harness: "codex", tries: 3, solved: false, created_at: "2026-12-29T10:00:00Z" },
   ],
-  others: { "it had no check": 2 },
+  others: { "there was no check": 2 },
   skills: [
     { harness: "claude", name: "tidy", description: "Keeps it tidy " + SCRIPT },
     { harness: "claude", name: "tdd", description: "" },
@@ -159,7 +160,7 @@ test("the form finds the past tasks and the skills there, and posts what elam tr
   await byLabel(main, "Try a skill")[0].fire("click");
   await settle();
   assert.equal(field("trial-cwd").value, "/work/shop", "the project of the newest run with a check is offered");
-  assert.match(field("trial-found").textContent, /^2 past tasks here can be run again\.2 other conversations cannot be: it had no check\.$/);
+  assert.match(field("trial-found").textContent, /^2 past tasks here can be run again\.2 other conversations cannot be: there was no check\.$/);
   const options = () => field("trial-skill").childNodes.map((option) => option.textContent);
   assert.deepEqual(options(), ["tidy: Keeps it tidy " + SCRIPT, "tdd", "Another one, from its folder"]);
   field("trial-harness").value = "codex";
@@ -186,6 +187,14 @@ test("the form finds the past tasks and the skills there, and posts what elam tr
     allow_tools: ["Bash(npm test)"], setup: "npm ci", minutes: null,
   });
   assert.equal(main.querySelector("h1").textContent, "Trial of the skill tidy");
+});
+
+test("a folder with nothing to run again says what can be", () => {
+  assert.deepEqual(pastTaskWords({ tasks: [], others: { "there was no check": 1 } }), [
+    "No past task here can be run again.",
+    "1 other conversation cannot be: there was no check.",
+    "A run you start with a test command, under its advanced options, can be used here later.",
+  ]);
 });
 
 test("a skill from a folder needs its full path, and a folder that cannot be read says so", async () => {

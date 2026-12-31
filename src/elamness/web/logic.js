@@ -1610,6 +1610,7 @@ export function pastTaskWords(found) {
   for (const [why, number] of Object.entries(found.others || {})) {
     lines.push(`${plural(number, "other conversation")} cannot be: ${why}.`);
   }
+  if (!many) lines.push("A run you start with a test command, under its advanced options, can be used here later.");
   return lines;
 }
 

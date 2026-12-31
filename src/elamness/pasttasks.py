@@ -95,19 +95,19 @@ def describe(state: State, root: SessionView) -> dict[str, Any]:
     if root.role != "worker":
         raise ElamError(f"a {root.role} only reads; there is no work to repeat")
     if not root.check:
-        raise ElamError("it had no check, and only a check can say which of its runs are right")
+        raise ElamError("there was no check, and only a check can say which runs are right")
     if root.copies_deleted_at:
         raise ElamError("Elamness has deleted its copies of the folder as it was then")
     if not root.tree_before or not root.git_dir:
-        raise ElamError("there is no copy of the folder as it was when it began")
+        raise ElamError("there is no copy of the folder as it was then")
     if not root.plain and not root.head:
-        raise ElamError("the repository had no commit yet when it began")
+        raise ElamError("the repository had no commit yet")
     inside = "."
     if not root.plain:
         try:
             inside = Path(root.cwd).relative_to(root.checkout or root.cwd).as_posix()
         except ValueError:
-            raise ElamError("it cannot be told where in the project it ran") from None
+            raise ElamError("it cannot be told where in the project the work was") from None
     ended = [entry for entry in state.checks.get(root.id, []) if entry.get("result")]
     passed = next((i for i, one in enumerate(ended) if one["result"] == checking.PASS), None)
     solved, helped = None, 0
