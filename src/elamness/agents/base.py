@@ -70,6 +70,10 @@ class RunRequest:
     once: tuple[tuple[str, str], ...] = ()
     # Where that hook marks a call used: a folder of Elamness's own, made for this run.
     once_dir: Path | None = None
+    # For a run of a skill trial (trials.py): a folder beside the project that the agent may
+    # read, and whose skills it has too; and the installed skills this run goes without.
+    beside: Path | None = None
+    skills_off: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -93,6 +97,20 @@ class Norm:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class SkillPlaces:
+    """Where an agent looks for skills, and how one run can have a skill or go without it."""
+
+    # In a project, relative to its top, and the person's own, which every project has.
+    project: str
+    person: tuple[Path, ...]
+    # Whether a run can have skills from a folder beside the project (RunRequest.beside), so
+    # that nothing is put into the project, and whether one that is installed can be switched
+    # off for a single run (RunRequest.skills_off).
+    beside: bool = False
+    switches: bool = False
+
+
 class StreamParser(Protocol):
     def feed(self, line: str) -> list[Norm]: ...
 
@@ -106,7 +124,9 @@ class Adapter(Protocol):
     And it may have `blocked() -> str | None`: why no run of it can start on this computer
     now, in words for a person, or None. It is asked before each run, off the event loop,
     because the agent's own program may have to answer; a run it gives a reason for does not
-    start."""
+    start.
+
+    And `skill_places() -> SkillPlaces`, without which no skill can be tried with it."""
 
     name: str
     supports_resume: bool
@@ -257,6 +277,11 @@ def digest(value: Any) -> str:
 def shrink(value: Any) -> Any:
     """What is stored for a tool's input: readable keys, bounded size."""
     return compact(trim(value), 8_000)
+
+
+def skill_names(said: list[Any]) -> list[str]:
+    """The skills an agent says a run has, by name, bounded like everything it says."""
+    return [truncate(name, 200) for name in said[:500] if isinstance(name, str)]
 
 
 def probe(argv: list[str], timeout: float = 10.0, *, errors: bool = True) -> tuple[int, str]:

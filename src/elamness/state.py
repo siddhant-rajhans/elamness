@@ -232,10 +232,17 @@ class SessionView:
     # Why a failed run stopped, when its agent's typed fields said (failures.py): a
     # provider failure is left out of the agent's record. None for any other run.
     failure: dict[str, Any] | None = None
-    # What cancelled it when that was not the person: "budget".
+    # What cancelled it when that was not the person: "budget", or "time" in a trial.
     cancelled_by: str | None = None
     # When Elamness deleted its copies of the folder, and with them this run's diff.
     copies_deleted_at: str | None = None
+    # The commit its checkout was at when the run began.
+    head: str | None = None
+    # For a run of a trial (trials.py): which trial, which run of it ({"task", "side",
+    # "number"}), and the skills the agent said it had, where it says so.
+    trial_id: str | None = None
+    trial: dict[str, Any] | None = None
+    skills: list[str] | None = None
     # The whole request, when `prompt` holds only its start. A judge reads it; it is left out
     # of `to_dict`, so a list of sessions stays short.
     asked: str | None = None
@@ -846,6 +853,8 @@ class State:
                 independent=bool(data.get("independent")),
                 folder=_text_or_none(data.get("folder")),
                 asked=_text_or_none(data.get("asked")),
+                trial_id=_text_or_none(data.get("trial_id")),
+                trial=data.get("trial") or None,
             )
             self.sessions[event.session_id] = session
             self._runs_of.setdefault(session.root_id, []).append(session)
@@ -870,6 +879,7 @@ class State:
         elif kind == ev.SESSION_BASELINE:
             session.checkout = data.get("checkout") or session.checkout
             session.git_dir = data.get("git_dir")
+            session.head = _text_or_none(data.get("head"))
             session.tree_before = data.get("tree")
             session.plain = bool(data.get("plain"))
             session.skipped = list(data.get("skipped") or [])
@@ -885,6 +895,7 @@ class State:
             billing = data.get("billing")
             session.billing = billing if billing in BILLINGS else None
             session.billing_source = _text_or_none(data.get("billing_source"))
+            session.skills = data.get("skills") if isinstance(data.get("skills"), list) else None
         elif kind == ev.SESSION_USAGE:
             self._count_call(session, data)
             self._count_budget(session, data)

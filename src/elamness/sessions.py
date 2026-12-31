@@ -167,6 +167,24 @@ MAX_BASES = 256  # base results kept for reuse; the oldest goes first
 SPOKE = frozenset({"message", "tool_call", "tool_result", "denied"})
 
 
+@dataclass(frozen=True)
+class TrialRun:
+    """Which run of a trial a session is (trials.py), and what its side of the trial has."""
+
+    trial_id: str
+    task: int
+    side: str
+    number: int
+    # The person's folder that the task came from: its saved rules and its budget hold for this
+    # run too, though it works in a copy.
+    folder: Path
+    beside: Path | None = None
+    skills_off: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"task": self.task, "side": self.side, "number": self.number}
+
+
 @dataclass
 class _Run:
     """One live agent process and what has been seen from it so far."""
@@ -379,6 +397,7 @@ class SessionManager:
         attempt: int | None = None,
         independent: bool = False,
         once: Iterable[tuple[str, str]] = (),
+        trial: TrialRun | None = None,
     ) -> str:
         """Start an agent and return the new session's id. Must be called on the event loop.
 
@@ -389,6 +408,8 @@ class SessionManager:
         record, never part of the prompt. A continuation carries its parent's.
         `once` are calls a person approved once, as (tool name, digest): this run lets each
         through one time, and no later run of the conversation is given them.
+        `trial` makes it one run of a trial, in a copy of the person's folder. It asks the
+        person nothing and is never continued: the trial counts how it ended.
         """
         adapter = self._adapters.get(harness)
         if adapter is None:
@@ -403,6 +424,8 @@ class SessionManager:
             raise ElamError(f"the prompt is longer than {PROMPT_LIMIT} characters")
         directory = self.check_cwd(cwd)
         home, home_root = self.folder_of(directory, workspace_id)
+        if trial is not None:
+            home = trial.folder
         setup = judging.check_setup(judge, set(self._adapters))
         # The check comes only from the person's start request. A continuation keeps the one
         # its conversation started with, whatever it was asked for.
@@ -419,7 +442,8 @@ class SessionManager:
         # A worker in a workspace of its own may edit files there from the start. A
         # continuation already carries what its parent had.
         from_workspace: list[str] = []
-        if workspace_id and parent is None and default_rules and role == "worker":
+        in_a_copy = bool(workspace_id or trial)
+        if in_a_copy and parent is None and default_rules and role == "worker":
             from_workspace = [check_allow_rule(rule) for rule in adapter.workspace_rules(directory)]
         # A worker's first run also gets the rules saved for its folder, put back with its own
         # copy of the folder. A judge never does, and a continuation has them from its parent.
@@ -462,6 +486,8 @@ class SessionManager:
             independent=independent or role == "judge" or bool(parent and parent.independent),
             once=once_calls,
             once_dir=self._state_home / ONCE / new_id("onc") if once_calls else None,
+            beside=trial.beside if trial else None,
+            skills_off=trial.skills_off if trial else (),
         )
         adapter.launch(request)  # refuses a request this harness cannot carry out
         if len(self._state.active_sessions()) >= self._max_active:
@@ -527,6 +553,7 @@ class SessionManager:
                 "task_id": task_id,
                 "attempt": attempt,
                 **({"independent": True} if request.independent else {}),
+                **({"trial_id": trial.trial_id, "trial": trial.to_dict()} if trial else {}),
                 # A judge goes through all of what was asked, not through its start.
                 **({"asked": prompt} if role == "worker" and len(prompt) > PROMPT_SHOWN else {}),
                 **({"approved_once": [name for name, _ in once_calls]} if once_calls else {}),
@@ -559,6 +586,8 @@ class SessionManager:
         if parent.role != "worker":
             # A planner goes on only through its plan's loop, never as a worker.
             raise ElamError(f"a {parent.role} session is not continued; it only reads")
+        if parent.trial_id:
+            raise ElamError("a run of a trial is not continued; its folder was a copy for it alone")
         if any(member.id in self._checks for member in self._state.conversation(parent.root_id)):
             raise Conflict("the check of this conversation is still running")
         started = self.start(
@@ -1218,6 +1247,9 @@ class SessionManager:
         item_id: str | None = None,
     ) -> str:
         opened = item_id or new_id("inb")
+        session = self._state.sessions.get(session_id)
+        if session is not None and session.trial_id:
+            return opened  # the trial counts how it ended, and asks once, for all its runs
         with self._or_later(
             session_id, lambda: self._open_item(session_id, kind, title, detail, data, opened)
         ):
@@ -1691,8 +1723,9 @@ class SessionManager:
 
     # -------------------------------------------------------------------- stop
 
-    def cancel(self, session_id: str) -> str:
-        """Stop a running session, or the check running on a finished worker session.
+    def cancel(self, session_id: str, by: str | None = None) -> str:
+        """Stop a running session, or the check running on a finished worker session. `by` says
+        what stopped it when that was not the person.
 
         Returns what was stopped: "session" or "check".
         """
@@ -1707,7 +1740,8 @@ class SessionManager:
         if run is not None:  # stopped first: a log that cannot be written keeps no agent going
             run.stopped = True
             self._terminate(run)
-        self._store.append(ev.SESSION_CANCELLED, actor="user", session_id=session_id)
+        who, why = ("system", {"by": by}) if by else ("user", {})
+        self._store.append(ev.SESSION_CANCELLED, actor=who, session_id=session_id, data=why)
         if _plans(session):
             self._plan_no_answer(session, f"{_who(session)} was cancelled")
         elif session.role == "judge":
@@ -2106,6 +2140,9 @@ class SessionManager:
             data = await self._connected(run, data)
             if run.stopped or run.finished:
                 return
+            if run.request.beside is None and not run.request.skills_off:
+                # Only a trial asks which skills a run had.
+                data = {key: value for key, value in data.items() if key != "skills"}
             self._store.append(ev.SESSION_STARTED, actor="agent", session_id=session_id, data=data)
         elif norm.kind == "usage":
             cost = pricing.estimate(data.get("model"), data)
@@ -2656,7 +2693,9 @@ class SessionManager:
         denials = self._denials_of(worker)
         try:
             used = self._send_backs(worker.root_id, "check")
-            if denials and outcome != checking.PASS:
+            if worker.trial_id:
+                what_next = checking.NEXT_DONE  # right or not at the first try is the result
+            elif denials and outcome != checking.PASS:
                 what_next = checking.NEXT_PERMISSION
             elif (
                 outcome in checking.SENT_BACK

@@ -523,6 +523,53 @@ def materialize(git_dir: Path, store: Path, tree: str, directory: Path) -> str |
     return None
 
 
+# What a copy of a checkout takes over from the person's repository: how files are written,
+# never a remote, a hook or a program.
+_KEPT_SETTINGS = ("core.autocrlf", "core.eol", "core.longpaths", "core.symlinks")
+
+
+def stand_alone(git_dir: Path, store: Path, tree: str, head: str, directory: Path) -> str | None:
+    """Write a frozen tree into `directory` as a checkout with a repository of its own: the
+    person's commits up to `head`, on one branch, and none that came later, nor a branch, tag,
+    remote or hook of theirs. What was not committed when the tree was frozen is not committed
+    here either. The commits are read from the person's repository, in which no file is made or
+    changed. Returns None, or why it could not."""
+    if not head or not head.isalnum():
+        return "there is no commit to start from"
+    if git(git_dir, "cat-file", "-e", f"{head}^{{commit}}") is None:
+        return "the commit it started from is no longer in the repository"
+    why = materialize(git_dir, store, tree, directory)
+    if why is not None:
+        return why
+    kind = ("--object-format=sha256",) if len(head) == 64 else ()
+    made, said = git_run(directory, "init", "-q", "--template=", "-b", "main", *kind)
+    if made != 0:
+        return f"git could not make a repository for the copy: {said.strip()}"
+    own = directory / ".git"
+    try:
+        (own / "info").mkdir(exist_ok=True)
+        (own / "objects" / "info").mkdir(exist_ok=True)
+        others = (git_dir / "objects").as_posix() + "\n"
+        (own / "objects" / "info" / "alternates").write_text(others, encoding="utf-8", newline="")
+        for name in ("shallow", "info/exclude", "info/attributes"):
+            if (git_dir / name).is_file():
+                shutil.copyfile(git_dir / name, own / name)
+    except OSError as exc:
+        return f"the copy's repository could not be written: {exc.strerror or exc}"
+    for name in _KEPT_SETTINGS:
+        value = git(git_dir, "config", "--get", name)
+        if value and value.strip():
+            git_run(directory, "config", name, value.strip())
+    quiet = (*NO_PROGRAMS, "-c", "core.logAllRefUpdates=false")
+    for args in (("update-ref", "refs/heads/main", head), ("read-tree", head)):
+        code, said = git_run(directory, *quiet, *args)
+        if code != 0:
+            return f"git could not set the copy to its commit: {said.strip()}"
+    # Exits with 1 when a file differs from its commit, which is what it is to find out.
+    git_run(directory, *NO_PROGRAMS, "update-index", "-q", "--refresh")
+    return None
+
+
 def store_of(git_dir: Path, store: Path) -> Path:
     """Where in `store` what is frozen of this repository is. A plain folder's repository
     is itself in there, and `git_dir` is its name."""

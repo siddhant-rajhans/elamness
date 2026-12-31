@@ -16,6 +16,8 @@ echoed as messages. Lines starting with "!" are directives:
     !write PATH TEXT        write a file under the working directory; refused when
                             the agent was started with --read-only
     !say TEXT               one message, with "\\n" in TEXT standing for a new line
+    !skill NAME             open a skill and do what it says, line by line, when the
+                            agent has one of this name; nothing when it has none
     !env NAME               say whether an environment variable reached the agent
     !spawn SECONDS          leave a background process running, and say its pid
     !hold SECONDS [MODE]    the same, but the process keeps this agent's output open.
@@ -124,6 +126,21 @@ def _json_arg(text: str) -> dict:
     return value if isinstance(value, dict) else {"value": value}
 
 
+def _skills(beside: str | None, off: list[str]) -> dict[str, list[str]]:
+    """The skills this run has, by name, each with the lines below its fields: those of the
+    project, for either agent, and those of the folder beside it."""
+    places = [Path.cwd() / ".agents", Path.cwd() / ".claude"]
+    places += [Path(beside) / ".claude"] if beside else []
+    found: dict[str, list[str]] = {}
+    for place in places:
+        for file in sorted(place.glob("skills/*/SKILL.md")):
+            lines = file.read_text(encoding="utf-8").splitlines()
+            end = lines.index("---", 1) + 1 if lines[:1] == ["---"] and "---" in lines[1:] else 0
+            if file.parent.name not in off:
+                found[file.parent.name] = lines[end:]
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mock-agent")
     parser.add_argument("--resume")
@@ -131,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow", action="append", default=[])
     parser.add_argument("--protect", action="append", default=[])
     parser.add_argument("--read-only", action="store_true")
+    parser.add_argument("--beside")
+    parser.add_argument("--skill-off", action="append", default=[])
     args = parser.parse_args(argv)
 
     for stream in (sys.stdin, sys.stdout):  # Windows would read an old code page
@@ -147,13 +166,17 @@ def main(argv: list[str] | None = None) -> int:
             start["key_source"] = raw.strip().partition(" ")[2]
         if raw.strip().startswith("!mode "):  # the permission mode it says it runs in
             start["permission_mode"] = raw.strip().partition(" ")[2]
+    skills = _skills(args.beside, args.skill_off)
+    if args.beside or args.skill_off:
+        start["skills"] = sorted(skills)
     emit(start)
     finish_extra: dict = {}
 
     last_message = _demo(prompt, bool(args.resume)) if demo else ""
     calls = 0
-    for raw in () if demo else prompt.splitlines():
-        line = raw.strip()
+    left = [] if demo else prompt.splitlines()
+    while left:
+        line = left.pop(0).strip()
         if not line:
             continue
         if not line.startswith("!"):
@@ -216,6 +239,13 @@ def main(argv: list[str] | None = None) -> int:
                 first = target.read_text(encoding="utf-8").splitlines()[:1]
                 emit({"type": "tool_result", "id": call_id, "content": "ok", "is_error": False})
                 emit({"type": "message", "text": first[0] if first else ""})
+        elif directive == "skill":
+            if rest in skills:
+                calls += 1
+                call_id = f"call-{calls}"
+                emit({"type": "tool", "id": call_id, "name": "Skill", "input": {"skill": rest}})
+                emit({"type": "tool_result", "id": call_id, "content": "ok", "is_error": False})
+                left = [*skills[rest], *left]
         elif directive == "say":
             last_message = rest.replace("\\n", "\n")
             emit({"type": "message", "text": last_message})

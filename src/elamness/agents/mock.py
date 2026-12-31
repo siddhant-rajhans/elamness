@@ -13,9 +13,11 @@ from .base import (
     Launch,
     Norm,
     RunRequest,
+    SkillPlaces,
     billing_of,
     compact,
     digest,
+    skill_names,
     truncate,
     usage_item,
 )
@@ -40,6 +42,8 @@ class MockParser:
                 data.update(billing_of(event.get("key_source")))
             if "permission_mode" in event:
                 data["permission_mode"] = event.get("permission_mode")
+            if isinstance(event.get("skills"), list):
+                data["skills"] = skill_names(event["skills"])
             return [Norm("started", data)]
         if kind == "usage":
             self._calls += 1
@@ -147,12 +151,19 @@ class MockAdapter:
             argv += ["--protect", str(path)]
         if request.read_only:
             argv.append("--read-only")
+        if request.beside is not None:
+            argv += ["--beside", str(request.beside)]
+        for name in request.skills_off:
+            argv += ["--skill-off", name]
         # As Claude Code is told, so that a test can see it with !env.
         env = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"} if request.independent else {}
         return Launch(argv=argv, stdin_text=request.prompt, env=env)
 
     def workspace_rules(self, workspace: Path) -> list[str]:
         return ["Edit"]
+
+    def skill_places(self) -> SkillPlaces:
+        return SkillPlaces(".claude/skills", (), beside=True, switches=True)
 
     def parser(self) -> MockParser:
         return MockParser()

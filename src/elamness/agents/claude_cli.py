@@ -28,10 +28,12 @@ from .base import (
     Launch,
     Norm,
     RunRequest,
+    SkillPlaces,
     billing_of,
     digest,
     probe,
     shrink,
+    skill_names,
     trim,
     truncate,
     usage_item,
@@ -212,6 +214,7 @@ class ClaudeParser:
     def _system(self, event: dict[str, Any]) -> list[Norm]:
         subtype = event.get("subtype")
         if subtype == "init":
+            skills = event.get("skills")
             return [
                 Norm(
                     "started",
@@ -223,6 +226,8 @@ class ClaudeParser:
                         # "none" means no API key is in use: the run is on the user's own login.
                         "api_key_source": event.get("apiKeySource"),
                         **billing_of(event.get("apiKeySource")),
+                        # The skills this run has, by name.
+                        **({"skills": skill_names(skills)} if isinstance(skills, list) else {}),
                     },
                 )
             ]
@@ -549,15 +554,19 @@ def launch_env(request: RunRequest) -> dict[str, str]:
     return env
 
 
+def config_home() -> Path:
+    """The folder Claude Code keeps the person's own settings and skills in."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
+
+
 def configured_mode(cwd: Path) -> str | None:
     """The mode Claude Code would start in without the flag, from the settings it reads: the
     run folder's .claude/settings.local.json, then its .claude/settings.json, then the
     person's own settings.json, the first that names one. Checked on Claude Code 2.1.352,
     which reads a folder's settings only in the folder it starts in, not in its parents.
     Only plain files are read, so a pipe or a device in a folder never holds a launch."""
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
     places = (cwd / ".claude" / "settings.local.json", cwd / ".claude" / "settings.json")
-    for path in (*places, config / "settings.json"):
+    for path in (*places, config_home() / "settings.json"):
         try:
             if not path.is_file() or path.stat().st_size > SETTINGS_BYTES:
                 continue
@@ -646,6 +655,9 @@ class ClaudeAdapter:
             argv += ["--model", request.model]
         if request.resume_id:
             argv += ["--resume", request.resume_id]
+        if request.beside is not None:
+            # Claude Code also has the skills in this folder's .claude/skills.
+            argv += ["--add-dir", str(request.beside)]
         if request.read_only:
             argv += ["--tools", "" if request.no_tools else READING_TOOLS]
             if not managed_mcp():
@@ -671,6 +683,9 @@ class ClaudeAdapter:
                 settings["hooks"] = hook_settings(request.once, request.once_dir)
             except ValueError as error:
                 raise ElamError(str(error)) from None
+        if request.skills_off:
+            # Beside what the person's settings switch off. Checked on Claude Code 2.1.352.
+            settings["skillOverrides"] = dict.fromkeys(request.skills_off, "off")
         if settings:
             # Rules go in as JSON, so a rule is never split on its spaces or commas.
             argv += ["--settings", json.dumps(settings, separators=(",", ":"))]
@@ -679,6 +694,10 @@ class ClaudeAdapter:
     def workspace_rules(self, workspace: Path) -> list[str]:
         pattern = _path_pattern(str(workspace))
         return [f"Edit({pattern}/**)"] if pattern and pattern.startswith("//") else []
+
+    def skill_places(self) -> SkillPlaces:
+        own = config_home() / "skills"
+        return SkillPlaces(".claude/skills", (own,), beside=True, switches=True)
 
     def parser(self) -> ClaudeParser:
         return ClaudeParser()

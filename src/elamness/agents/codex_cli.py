@@ -42,6 +42,7 @@ from .base import (
     Launch,
     Norm,
     RunRequest,
+    SkillPlaces,
     digest,
     probe,
     shrink,
@@ -623,6 +624,9 @@ class CodexAdapter:
     def launch(self, request: RunRequest) -> Launch:
         if request.once:
             raise ElamError("codex takes no call approved once; only Claude Code runs do")
+        if request.beside is not None or request.skills_off:
+            # Its own --add-dir would let it write there.
+            raise ElamError("codex finds skills in the project; it takes none for one run")
         unknown = [rule for rule in request.allow_tools if rule != WORKSPACE_WRITE]
         if unknown:
             raise ElamError(
@@ -647,6 +651,12 @@ class CodexAdapter:
             argv.append(request.resume_id)
         argv.append("-")  # the prompt is read from standard input
         return Launch(argv=argv, stdin_text=request.prompt)
+
+    def skill_places(self) -> SkillPlaces:
+        """Codex reads skills from the project and the person's own folders, and has no option
+        that adds a folder or switches a skill off beside what its configuration says."""
+        person = (Path.home() / ".agents" / "skills", Path("/etc/codex/skills"))
+        return SkillPlaces(".agents/skills", person)
 
     def parser(self) -> CodexParser:
         return CodexParser()
