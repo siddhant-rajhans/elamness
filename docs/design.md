@@ -25,6 +25,7 @@ What Elamness is made of, and why. This describes the code as it stands at the e
   |      WorkspaceManager  git worktrees             |
   |      TaskManager     several attempts at a task  |
   |      LandingManager  accepted work onto a branch |
+  |      TrialManager    past tasks with a skill     |
   |      CopyKeeper      deletes copies of folders   |
   |      adapters        claude, codex, mock         |
   +-----|----------------|----------------|----------+
@@ -44,9 +45,9 @@ Current state (sessions, workspaces, the inbox, plan limits) is not stored anywh
 
 | Type | Written when | Main fields |
 |---|---|---|
-| `session.created` | a session is accepted | harness, prompt, cwd, model, parent_id, allow_tools, role, reason, root_id, round, review_item_id, checkout, folder (the one its saved rules and budget belong to), default_rules, saved_rules, env_granted, judge, judges, sent_back_by, plan_id, check, task_id, attempt, asked (all of the prompt, when `prompt` holds only its first 4,000 characters) |
+| `session.created` | a session is accepted | harness, prompt, cwd, model, parent_id, allow_tools, role, reason, root_id, round, review_item_id, checkout, folder (the one its saved rules and budget belong to), default_rules, saved_rules, env_granted, judge, judges, sent_back_by, plan_id, check, task_id, attempt, trial_id and trial (which run of it: task, side, number), asked (all of the prompt, when `prompt` holds only its first 4,000 characters) |
 | `session.baseline` | the folder has been frozen before the run | checkout, git_dir, head, tree, skipped, shared_with, drift, plain (true for a folder frozen by itself, outside git) |
-| `session.started` | the agent reports it is running | harness_session_id, model, permission_mode, harness_version, billing, billing_source |
+| `session.started` | the agent reports it is running | harness_session_id, model, permission_mode, harness_version, billing, billing_source, skills (by name, in a run of a trial, from an agent that says) |
 | `session.usage` | the agent made one model call | model, message_id, input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens (and its 5m and 1h parts), service_tier, speed, final, call, cost_usd (Elamness's estimate), cost_basis, prices_as_of |
 | `session.message` | the agent says something | text |
 | `session.tool_call` | the agent calls a tool | tool_use_id, name, input, call_digest |
@@ -54,7 +55,7 @@ Current state (sessions, workspaces, the inbox, plan limits) is not stored anywh
 | `session.permission_denied` | the agent's own checks refuse a call | tool_name, input, message, rule |
 | `session.finished` | the agent reports a result | ok, result, asks (what its last message asks the person, when it ends by asking), error, num_turns, cost_usd (what the agent reported), query_cost_usd (the agent's own figure for this run, when it gives one), cost_covers, cost_run_usd (this run alone), cost_estimate_usd, provider, failure (why its provider stopped it, when the agent's typed fields said: class, code, status, resets_at; see Provider failures), usage, changed_files, changed_paths, added, deleted, tree_after, effects, effects_total, skipped, unshown (files that changed and that no diff shows, or not all of it), shared_with, peak_memory_bytes (null when never measured) |
 | `session.failed` | the agent could not start, or died without a result | error |
-| `session.cancelled` | a person stopped it, or its model call used up its folder's budget | by (`budget`), budget_id, spent_usd, usd, for a stop at the budget |
+| `session.cancelled` | a person stopped it, its model call used up its folder's budget, or its trial ended it | by (`budget`; `time` or `trial` in a trial), budget_id, spent_usd, usd, for a stop at the budget |
 | `session.interrupted` | the daemon stopped while it ran, or the log could not be written when it ended | error |
 | `inbox.opened` | something needs a person | item_id, kind, title, detail, data |
 | `inbox.resolved` | a person decided, or a newer review replaced the item | item_id, decision, note, continued_session_id |
@@ -78,6 +79,13 @@ Current state (sessions, workspaces, the inbox, plan limits) is not stored anywh
 | `task.attempt_started` | an attempt started, or could not | task_id, attempt, harness, model, session_id, workspace_id, error |
 | `task.settled` | no attempt is still working, and the task item opens | task_id, item_id, signature, passed, attempts |
 | `task.closed` | a person accepted an attempt through the task, or cancelled it | task_id, outcome, attempt, session_id |
+| `trial.created` | a person began a trial of a skill | trial_id, folder, skill (name, description, source, digest, files, left_out, own_rules, commands), installed, harness, model, tasks (each past task as a run repeats it), wanted, times, allow_tools, setup, minutes, go |
+| `trial.task_tried` | a past task's check was tried in clean copies | trial_id, task, fits, why, before, after (each: result, exit_code, seconds, number, lacked, output), tests |
+| `trial.prepared` | enough tasks fit, and what the trial takes is known | trial_id, times, why (when it takes more runs than asked for), item_id |
+| `trial.started` | the person said yes, or it goes on by itself | trial_id |
+| `trial.run_counted` | a run has ended, and says something of its side or nothing | trial_id, task, side, number, outcome (`passed`, `failed`, `no_answer`), why, opened |
+| `trial.paused` | it cannot go on now | trial_id, why, until (null when it waits for the person), spares_plan, item_id |
+| `trial.finished` | it is over | trial_id, outcome (`finished`, `impossible`, `cancelled`), why, result (word, chance, chance_words, early), item_id |
 
 Long text and large tool inputs are cut before they are stored. Thinking blocks are not stored.
 
@@ -243,6 +251,26 @@ A person who accepted an agent's work in a workspace can land it: `landing.py` p
 
 **Reading.** `State.landings` folds `landing.requested`, `landing.started`, `landing.prepared` and `landing.finished` into a `LandingView`. Each carries the conversation's first session and the workspace, with `landing_id` in its data.
 
+## Trials of a skill
+
+A trial says whether a skill helps on a person's own work ([skill-trials.md](skill-trials.md) is the guide). `trials.py` holds a `TrialManager`, owned by `Core`. It repeats past tasks, each several times with the skill and as often without it, and counts which runs their own checks pass. No model judges anything, and nothing here needs a test suite written for it.
+
+**A past task.** Any worker conversation that had a check, while the copies of its folder are kept (`pasttasks.describe`): the first prompt, the frozen tree it began from, its check, and the rules and variable names it had by its end. If the check passed at some point, the tree of that run is the task's solution. Those solved after more tries than one, with nothing added by the person, come first; one started several times from the same tree with the same words and check counts once. The copies of a task's conversation are kept as long as a trial that uses it is open.
+
+**Can its check tell?** Before anything is spent, the check runs in a fresh copy of the start, where it must fail, and of the solution, where it must pass. A check often passes at the start because its test came with the work. Then the test files that the solution added or changed are kept, and put in place before the check of every run on both sides, after the agent has ended and what it left is frozen, so no agent sees them. A task whose check still passes at the start, or fails on the solution, is not used, with the reason in `trial.task_tried`; what a copy lacks because git ignores it is named there.
+
+**The copies.** Each run works in a copy of its own under `workspaces/cp_...`, deleted when it ends (`gitinfo.stand_alone`): the tree as it was, in a repository of its own with the person's commits up to that one on a single branch, and no later commit, branch, tag, remote or hook. Its objects are read from the person's repository, in which no file is made or changed. A skill of the same name in the project is taken out of the copy without git missing it. `--setup` runs in each copy first, in the sandbox, with the network; the caches it fills are handed from one copy to the next while the trial goes on.
+
+**The two sides** may differ in the skill alone. `skills.py` reads the skill's folder, takes its digest and makes the trial's own copy, without `allowed-tools` and `hooks`, which would give one side more than words. Claude Code gets a folder beside the copy with `--add-dir`, on both sides, empty on one. For Codex, which has no such option that would not also let it write there, the skill lies in the copy and git there ignores it. An installed skill is tried by switching it off on one side (`skillOverrides`), which only Claude Code can. An agent that lists its skills as it starts is held to its side: a run on the wrong one ends the trial.
+
+**A run** is an ordinary worker session with `trial_id` set, `independent` of what else runs. It takes the folder's saved rules and budget, opens no inbox item, is never sent back or continued, and is left out of the scorecard and of the lists of sessions; what it cost is in Insights. `trials.answer_of` reads how it ended: `passed` and `failed` from its check, `failed` too when the agent gave up or ran out of time, and `no_answer` when it says nothing of the skill, because its provider stopped it, a person did or the daemon ended. One without an answer is made again.
+
+**The order and the limits.** Every task runs once on both sides, then again; which side goes first alternates. At most two runs go at once, and one session is left for the person. None starts once 80% of a window of the plan is used, unless the person has said to go on in spite of that. A trial that cannot go on is `paused`: until the provider's reset, for five minutes, or until the person approves its item. It does so by itself three times in a row without an answer at most.
+
+**The verdict.** `odds.py` takes each task as a table of its own and works out exactly, in whole numbers, how often luck alone would deal out the passes at least this unevenly (Fisher's test, over all tasks together). Under 1 in 20, looked at from both sides, it is `helped` or `hurt`; else `no_difference`. A trial gets at least as many runs as could reach that. It ends early only when the runs that are left could no longer reach it, which changes no verdict. One that a person stops has none.
+
+**Reading.** `State.trials` folds the events into a `TrialView`; `trialreport.py` says in words what there is to say of it, the same for the terminal, the inbox and the web screen. After a restart `look` drives every open trial on from what the log has.
+
 ## The plan
 
 A request can ask for a plan to be settled before a worker starts. `plan.requested` stores the task in full up to 60,000 characters, and the worker exactly as the person asked for it: harness, model, allow rules, variable names, workspace and judge. `planning.py` holds the prompts and reads the answers; the session runner drives the loop, and `State.plans` folds the events into a `PlanView`.
@@ -364,6 +392,7 @@ An inbox item is something that waits for a person. Each session opens at most o
 | `task` | every attempt of a task has stopped working | nothing through this route: `elam task accept` or `elam task cancel` settles it |
 | `interrupted` | the daemon stopped mid-run | resumes the conversation |
 | `plan` | a plan was agreed with `start` set to `ask`, a point stayed contested after the send-backs, or there was no verdict | starts the worker with the plan as it stands |
+| `trial` | a trial of a skill is ready, waits, or is over | starts it, or goes on with it; once it is over the item only says how it ended. `dismiss` and `deny` stop one that is ready or waits |
 | `landing` | a landing ended as `conflict`, `check_failed`, `target_moved`, `blocked`, `error` or `interrupted` | nothing: it can only be dismissed; the daemon closes it (`superseded`) when the conversation is landed again |
 | `budget` | a run's model call used up its folder's budget, and the run was stopped | resumes the conversation, once the budget allows a start again; `deny` is refused |
 | `quiet` | a running agent has said nothing for 15 minutes while its programs did no work for 5: no program started or ended, and together they used under 2 seconds of CPU | nothing: `deny` stops the run and `dismiss` lets it go on, asked about again only after another 15 quiet minutes; the daemon closes it (`dismiss`, by the system) when the agent says anything or the run ends |
@@ -449,7 +478,7 @@ Everything, `elam` included, goes through one HTTP API under `/v1`. JSON in, JSO
 
 | Route | Does |
 |---|---|
-| `GET /v1/health` | version, since when this daemon runs (`started_at`), state directory, allowed roots, counts, what is at work (`at_work`: runs, checks and landings), plan limits, the sandbox found, and why the log could not be written, if it could not (`log_error`) |
+| `GET /v1/health` | version, since when this daemon runs (`started_at`), state directory, allowed roots, counts, what is at work (`at_work`: runs, checks, landings and trials), plan limits, the sandbox found, and why the log could not be written, if it could not (`log_error`) |
 | `POST /v1/stop` | stop the daemon once it has answered; refused with `conflict` while anything is at work, unless `interrupt` is set, and the answer says what that interrupted |
 | `GET /v1/harnesses` | the agent CLIs and whether each is installed and signed in |
 | `GET /v1/setup`, `POST /v1/setup/git`, `POST /v1/setup/demo` | what a first run still needs; install Git for Windows; make a practice project and start the free demo run in it |
@@ -459,6 +488,9 @@ Everything, `elam` included, goes through one HTTP API under `/v1`. JSON in, JSO
 | `GET /v1/tasks`, `POST /v1/tasks`, `GET /v1/tasks/{id}` | list tasks; start one from `cwd`, `attempts` (each a harness and a model), `prompt` and optional `check`, `judge`, `allow_tools`, `env`, `default_rules`; read one with each attempt as it stands and its task items |
 | `POST /v1/tasks/{id}/accept`, `POST /v1/tasks/{id}/cancel` | choose one attempt (`attempt`: its number) and pass the others over; stop the task and close it with none chosen |
 | `GET /v1/landings`, `POST /v1/landings`, `GET /v1/landings/{id}`, `POST /v1/landings/{id}/cancel` | list landings; land accepted work (`session_id` or `task_id`, optional `onto`, `check`, `message`); read one; cancel a queued or running one. A session's read and its conversation include its latest landing |
+| `GET /v1/past-tasks` | the past tasks of a folder (`cwd`) that a trial could repeat, why its other conversations cannot be, and the skills each agent has there |
+| `GET /v1/trials`, `POST /v1/trials`, `GET /v1/trials/{id}` | list trials (`at_work=1`: those that go on without anyone); begin one from `cwd` and `skill` (a folder or a name) and optional `sessions`, `tasks`, `times`, `harness`, `model`, `allow_tools`, `setup`, `minutes`, `go`; read one with its tasks, each of its runs, what there is to say of it and its inbox items |
+| `POST /v1/trials/{id}/start`, `POST /v1/trials/{id}/cancel` | the person's yes to one that is ready or waits; stop it, with no verdict |
 | `POST /v1/sessions/{id}/cancel`, `POST /v1/sessions/{id}/continue` | stop a session, or the check running on a finished worker session (`stopped` says which); follow up |
 | `GET /v1/sessions/{id}/conversation` | every session of the conversation, the judges that read them, the verdicts and the checks |
 | `GET /v1/sessions/{id}/diff` | the files and patch of a finished session; `scope` is `review` (default), `round` or `conversation` |
@@ -483,7 +515,7 @@ There is one exception to the token, and only to the token: a GET of one of the 
 
 One page, served by the daemon from plain files in `src/elamness/web/`: `index.html`, `app.css`, and three ES modules. `logic.js` holds everything that needs no page (reading the token, splitting the event stream, classing diff lines, choosing an inbox item's buttons, building a run request, showing hidden characters), so node can test it. `dom.js` builds elements. `app.js` draws the views and talks to the API. There is no build step and no framework.
 
-It does what `elam` does: the inbox with each item's buttons, the sessions, one session's events as they arrive, its diff and its conversation, a judged conversation's worker and judge side by side (each worker run beside its check and the judge's verdict, with the newest line of whichever is working), a form for a new run, a task's attempts side by side, the scorecard (Evals), Insights with the copies kept of each folder and a button that stops the daemon, and, only when there is something, a line below the top for what is wrong with the daemon. A task is started from `elam` or the API, not from the page. A landing item shows as text with a dismiss button, and a conversation shows its latest landing in one line; there is no button that starts a landing, since the page cannot yet show which branch it would change before the click. It uses the API as it is and adds no route of its own.
+It does what `elam` does: the inbox with each item's buttons, the sessions, one session's events as they arrive, its diff and its conversation, a judged conversation's worker and judge side by side (each worker run beside its check and the judge's verdict, with the newest line of whichever is working), a form for a new run, a task's attempts side by side, the scorecard (Evals), the trials of skills with a form to begin one, Insights with the copies kept of each folder and a button that stops the daemon, and, only when there is something, a line below the top for what is wrong with the daemon. A task is started from `elam` or the API, not from the page. A landing item shows as text with a dismiss button, and a conversation shows its latest landing in one line; there is no button that starts a landing, since the page cannot yet show which branch it would change before the click. It uses the API as it is and adds no route of its own.
 
 **How the token gets there.** `elam open` opens `http://127.0.0.1:PORT/#token=TOKEN`. A browser never sends the part after `#` to a server, so the token is not in any request line or log. The page reads it, keeps it in `sessionStorage` for that tab, and removes it from the address bar with `history.replaceState`. Every API call sends it as `Authorization: Bearer`. The event stream is read with `fetch` and a stream reader, because `EventSource` cannot send a header and the token must not go in a query string. A page opened without a token says to run `elam open`, and has a box to paste one.
 
@@ -523,7 +555,7 @@ This is not a sandbox around agents. Agents still run under their own CLI's chec
 | Network | only with `network` on | everything, by default |
 | Processes (Linux) | its own | seeing or signalling anything outside; outliving the run |
 
-The scratch directory is made with mode 0700, is the command's `TMPDIR` and holds its `XDG_CACHE_HOME`, and is removed when the run ends, however it ends. Its name says which state directory it was made for, so that one a killed daemon left is removed at the next start. On Linux it is mounted as `/tmp`, so `TMPDIR` is `/tmp` there. Standard input is `/dev/null`, standard error goes with standard output, and only the end of the output is kept while all of it is counted. A timeout stops the process group, then kills it after two seconds; the exit status is then 124. The command is a list of words that is executed directly, never handed to a shell by the sandbox. The one shell is the check's: its command is the person's own line, so `checking.argv` passes it to `/bin/sh -c`, as a list of words, inside the sandbox.
+The scratch directory is made with mode 0700, is the command's `TMPDIR` and holds its `XDG_CACHE_HOME`, and is removed when the run ends, however it ends. With the network on it holds the caches of npm, pip and uv too: their usual places are the person's own, which are read-only here. A [trial](#trials-of-a-skill) hands the directory from the setup of one copy to the next, with nothing in it but the caches. Its name says which state directory it was made for, so that one a killed daemon left is removed at the next start. On Linux it is mounted as `/tmp`, so `TMPDIR` is `/tmp` there. Standard input is `/dev/null`, standard error goes with standard output, and only the end of the output is kept while all of it is counted. A timeout stops the process group, then kills it after two seconds; the exit status is then 124. The command is a list of words that is executed directly, never handed to a shell by the sandbox. The one shell is the check's: its command is the person's own line, so `checking.argv` passes it to `/bin/sh -c`, as a list of words, inside the sandbox.
 
 The list of protected names lives in `protected.py`. The Claude adapter reads it too, so there is one list.
 
@@ -549,9 +581,10 @@ A protected name that does not exist cannot be bound, so a command can create it
 | `token` | the API token, made on first start, and made again if the file is empty or cut short |
 | `daemon.json` | the running daemon's port and pid; removed when it stops. Without it `elam` and the desktop app connect to nothing: what listens on the usual port is then another program, which must not get the token |
 | `daemon.lock` | held while a daemon runs, so two never share a log |
-| `workspaces/` | the worktrees, and the practice project of each free demo run (`demo_...`), which can be deleted |
+| `workspaces/` | the worktrees, the practice project of each free demo run (`demo_...`), which can be deleted, and the copies that runs of trials work in (`cp_...`), of which only what a diff needs stays |
 | `objects/` | the copies of folders that diffs are read from, as git objects: one directory per repository, and one repository (`folder-...`) for each folder without git. See [How long the copies are kept](#how-long-the-copies-are-kept) |
 | `landings/` | a landing's checkout of the result it is about to land, while its check runs; removed afterwards |
+| `trials/` | an open trial's copy of its skill, and of the tests its tasks' work came with; removed when it is over |
 
 ## Plug points
 

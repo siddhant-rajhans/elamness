@@ -33,6 +33,8 @@ Tests against the real agent CLIs spend a little of a real subscription. They ar
 | `src/elamness/freezing.py` | freezing any folder before and after a run: a checkout through `gitinfo.py`, any other folder by itself |
 | `src/elamness/tasks.py` | a task: one prompt given to several agents at once, when it has settled, and which attempt the person chose |
 | `src/elamness/landing.py` | landing accepted work onto the person's branch, one at a time per repository; the one git helper a landing uses |
+| `src/elamness/trials.py`, `trialreport.py` | trials of a skill: past tasks run again with it and without it, and what is said of one |
+| `src/elamness/skills.py`, `pasttasks.py`, `odds.py` | what a trial stands on: a skill read from disk, the past tasks that can be run again and the copy each run gets, and whether a difference could be luck |
 | `src/elamness/copies.py` | the copies of folders that diffs are read from: which are still needed, and deleting the others |
 | `src/elamness/core.py` | wires the above together for one state directory |
 | `src/elamness/agents/` | one adapter per agent CLI, the environment allowlist, the mock agent |

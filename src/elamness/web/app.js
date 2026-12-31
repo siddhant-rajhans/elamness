@@ -3488,7 +3488,7 @@ async function drawTrialForm(current) {
       picks,
       el("div", { cls: "pair" }, setting("trial-tasks", "How many past tasks", tasks), setting("trial-times", "Runs of each, on each side", times, "Raised where fewer could show nothing.")),
       el("div", { cls: "pair" }, setting("trial-harness", "Agent", harness), setting("trial-model", "Model", model)),
-      setting("trial-setup", "First in each fresh copy", setup, "A command that installs what the check needs. A copy holds only what git tracks and new files, no installed packages."),
+      setting("trial-setup", "First in each fresh copy", setup, "A command that installs what the check needs, with the network. A copy holds only what git tracks and new files, no installed packages."),
       setting("trial-minutes", "Minutes a run may take", minutes, "Left blank: three times what the past one took, and 15 at least."),
       setting("trial-allow", "Extra permission rules", allow, "One rule per line. Both sides get them.")));
   drawSkills();

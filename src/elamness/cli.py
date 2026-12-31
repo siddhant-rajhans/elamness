@@ -2319,7 +2319,8 @@ def build_parser() -> argparse.ArgumentParser:
     trial_run.add_argument(
         "--setup",
         metavar="CMD",
-        help="a command that gets a fresh copy ready, such as one that installs packages",
+        help="a command that gets a fresh copy ready, such as one that installs packages; it "
+        "runs in the sandbox, with the network",
     )
     trial_run.add_argument(
         "--minutes",

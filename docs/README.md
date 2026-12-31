@@ -4,6 +4,7 @@
 
 - [quickstart.md](quickstart.md): a ten-minute tour of `elam`, from the first run to landing the work.
 - [running.md](running.md): keep the daemon running in the background, on each system.
+- [skill-trials.md](skill-trials.md): find out whether a skill helps on your own work, with it and without it.
 - [windows.md](windows.md): installing it there, and what differs or is refused on Windows.
 - [../desktop/README.md](../desktop/README.md): the desktop app.
 
