@@ -7,6 +7,7 @@ what makes the two sides of a trial differ.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import itertools
 import os
@@ -42,6 +43,7 @@ from elamness.agents.mock import MockAdapter
 from elamness.config import Paths
 from elamness.core import Core
 from elamness.errors import Conflict, ElamError, NotFound
+from elamness.events import Event
 from elamness.state import State, TrialView
 
 pytestmark = pytest.mark.anyio
@@ -91,6 +93,39 @@ class Apart(MockAdapter):
     def skill_places(self) -> SkillPlaces:
         own = (self.person / ".claude" / "skills",) if self.person else ()
         return SkillPlaces(".claude/skills", own, beside=True, switches=True)
+
+
+class Held:
+    """After the next `quick` copies, each is held while it is being written, until all may go
+    on. A thread cannot be stopped, so its folder must not be deleted before it has ended."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.quick = float("inf")
+        self.go_on = threading.Event()
+        self.writing: set[Path] = set()
+        self.written = 0
+        self.too_soon: list[Path] = []
+        make, remove = pasttasks.make, system.remove_tree
+
+        def held(task: Any, tree: str, objects: Path, place: Path) -> pasttasks.Copy:
+            self.quick -= 1
+            if self.quick >= 0:
+                return make(task, tree, objects, place)
+            self.writing.add(place)
+            self.go_on.wait(20)
+            try:
+                return make(task, tree, objects, place)
+            finally:
+                self.written += 1
+                self.writing.discard(place)
+
+        def removed(path: Path) -> None:
+            if path in self.writing:
+                self.too_soon.append(path)
+            remove(path)
+
+        monkeypatch.setattr(pasttasks, "make", held)
+        monkeypatch.setattr(system, "remove_tree", removed)
 
 
 class Bench:
@@ -805,29 +840,78 @@ async def test_no_run_starts_for_a_trial_that_was_stopped_as_it_was_ready(
     assert not list(bench.core.paths.trials.iterdir())
 
 
+@pytest.mark.parametrize("times", [1, 4])
 async def test_a_copy_that_was_being_written_when_the_trial_was_stopped_is_deleted(
-    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch, times: int
 ) -> None:
-    bench = make_bench()
+    """However often it is called off: the daemon may end right after."""
+    bench, copies_held = make_bench(), Held(monkeypatch)
     await bench.did()
-    make, began, ended = pasttasks.make, threading.Event(), threading.Event()
-
-    def slowly(task: Any, tree: str, objects: Path, place: Path) -> pasttasks.Copy:
-        began.set()
-        time.sleep(0.3)  # and it goes on after the trial is over: a thread cannot be stopped
-        try:
-            return make(task, tree, objects, place)
-        finally:
-            ended.set()
-
-    monkeypatch.setattr(pasttasks, "make", slowly)
-    trial_id = await bench.core.trials.create(cwd=bench.repo, skill=bench.skill())
-    await until(began.is_set)
-    bench.core.trials.cancel(trial_id)
+    manager, copies_held.quick = bench.core.trials, 0
+    trial_id = await manager.create(cwd=bench.repo, skill=bench.skill())
+    await until(lambda: copies_held.writing)
+    driver = manager._drivers[trial_id]
+    manager.cancel(trial_id)
+    for _ in range(1, times):
+        await asyncio.sleep(0.05)
+        driver.cancel()
+    await asyncio.sleep(0.05)
+    copies_held.go_on.set()
     await bench.rest(bench.core.state.trials[trial_id])
-    assert ended.is_set(), "it is waited for"
+    assert (copies_held.written, copies_held.too_soon) == (1, []), "it is waited for"
     assert not list(bench.core.paths.workspaces.glob("cp_*"))
     assert not list(bench.core.paths.trials.iterdir())
+
+
+async def test_a_copy_that_is_being_written_as_the_trial_pauses_is_waited_for(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All that happens wakes the trial, and each time it finds that it wants no more runs."""
+    bench, copies_held = make_bench(Apart(["!sleep 30"])), Held(monkeypatch)
+    await bench.did()
+    core = bench.core
+    trial = await bench.begin()
+    copies_held.quick = 1
+    core.trials.start(trial.id)
+    await until(lambda: copies_held.writing)
+    [run] = trial.runs
+    core.sessions.cancel(run["session_id"])
+    await until(lambda: run["outcome"])
+    await asyncio.sleep(0.05)
+    assert trial.status == "running"
+    copies_held.go_on.set()
+    await bench.rest(trial)
+    assert (trial.status, trial.runs) == ("paused", [run])
+    assert (copies_held.written, copies_held.too_soon) == (1, [])
+    [left] = core.paths.workspaces.glob("cp_*")
+    assert left.name in core.trials._places_of_runs()
+
+
+async def test_the_command_that_gets_a_copy_ready_may_end_in_order_as_the_trial_pauses(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bench = make_bench(Apart(["!sleep 30"]))
+    await bench.did()
+    core, going, ended = bench.core, asyncio.Event(), asyncio.Event()
+    trial = await bench.begin(setup="true")
+    run_command, times = core.sessions.run_command, itertools.count()
+
+    async def the_second_takes_long(setup: Any, folder: Path, scratch: Any = None) -> Any:
+        if setup["command"] != "true" or not next(times):
+            return await run_command(setup, folder, scratch)
+        going.set()
+        try:
+            await asyncio.sleep(30)
+        finally:
+            await asyncio.sleep(0.2)  # what the command started is ended first
+            ended.set()
+
+    monkeypatch.setattr(core.sessions, "run_command", the_second_takes_long)
+    core.trials.start(trial.id)
+    await until(going.is_set)
+    core.sessions.cancel(trial.runs[0]["session_id"])
+    await bench.rest(trial)
+    assert (trial.status, len(trial.runs), ended.is_set()) == ("paused", 1, True)
 
 
 async def test_a_trial_that_is_stopped_says_what_there_is_and_no_verdict(
@@ -1032,25 +1116,58 @@ async def test_a_daemon_that_stops_again_and_again_does_not_spend_without_end(
     assert (trial.status, trial.why, trial.until) == ("paused", trials.STOPPED_OFTEN, None)
 
 
-@pytest.mark.parametrize("slow", ["", "!sleep 0.3\n"])
+@pytest.mark.parametrize("waits", [True, False])
 async def test_a_full_disk_stops_it_and_it_goes_on_when_there_is_room(
-    make_bench: Callable[..., Bench], slow: str
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, waits: bool
 ) -> None:
-    """Whether it had something to write meanwhile, or only waited for its runs."""
-    bench = make_bench(Apart([slow + ASK] * 20))
-    await bench.did()
+    """Whether it only waited for its two runs then, or had one to count while the copy for the
+    other was being written. Then it is still at that copy when the daemon first looks again."""
+    bench, copies_held, gate = make_bench(), Held(monkeypatch), tmp_path / "gate"
+    gate.touch()
+    opens = f"until test -f {shlex.quote(gate.as_posix())}; do sleep 0.02; done; "
+    await bench.did(check=opens + FAIL_ONCE)
     core = bench.core
-    trial_id = await core.trials.create(cwd=bench.repo, skill=bench.skill(), go=True)
-    trial = core.state.trials[trial_id]
-    await until(lambda: sum(run["outcome"] is not None for run in trial.runs) >= 2)
-    full(core.store)
-    await until(lambda: not core.sessions._runs and not core.sessions._checks)
-    assert trial.status == "running"
+    trial, filled = await bench.begin(), []
+    gate.unlink()
+    runs, moment = (2, ev.SESSION_STARTED) if waits else (1, ev.CHECK_FINISHED)
+
+    def fill(event: Event) -> None:
+        if event.type == moment and len(trial.runs) == runs and not filled:
+            filled.append(event)
+            full(core.store)
+
+    core.store.subscribe(fill)
+    copies_held.quick = runs
+    core.trials.start(trial.id)
+    await until(lambda: filled if waits else copies_held.writing)
+    gate.touch()
+    await until(lambda: filled and not core.sessions._runs and not core.sessions._checks)
+    await asyncio.sleep(0.05)
+    assert (trial.status, trial.id in core.trials._drivers) == ("running", True)
     room(core.store)
     core.settle_unwritten()
     core.trials.look()
+    copies_held.go_on.set()
+    await until(lambda: core.trials.look() or trial.status != "running", timeout=60)
     await bench.rest(trial)
-    assert (trial.status, (trial.result or {})["word"]) == ("finished", "helped")
+    assert (trial.status, (trial.result or {}).get("word")) == ("finished", "helped")
+    assert copies_held.too_soon == []
+
+
+@pytest.mark.parametrize("turns", range(5))
+async def test_a_wait_that_is_called_off_as_it_ends_is_called_off(
+    make_bench: Callable[..., Bench], turns: int
+) -> None:
+    """Else a trial goes on while the daemon stops, and starts a run that is then interrupted."""
+    manager = make_bench().core.trials
+    waiting = asyncio.create_task(manager._next(30))
+    await asyncio.sleep(0.01)
+    manager._wake()
+    for _ in range(turns):
+        await asyncio.sleep(0)
+    if waiting.cancel():
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
 
 
 async def test_what_an_earlier_daemon_left_is_tidied_up(make_bench: Callable[..., Bench]) -> None:

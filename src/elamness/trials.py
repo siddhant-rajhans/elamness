@@ -440,9 +440,11 @@ class TrialManager:
         news.set()
 
     async def _next(self, seconds: float | None = None) -> None:
-        """Wait until something happened, or for so long."""
+        """Wait until something happened, or for so long. Not with asyncio.wait_for: that of
+        Python 3.11 loses a cancel that comes just as what it waits for is there."""
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._news.wait(), seconds)
+            async with asyncio.timeout(seconds):
+                await self._news.wait()
 
     def _later(self, work: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
         """Do it beside everything else, keeping hold of it until it is done."""
@@ -456,13 +458,17 @@ class TrialManager:
         thread cannot be stopped: what it still writes would come after its folder was deleted,
         and a deletion nobody waits for could be going on when that is taken to be over."""
         task = self._later(asyncio.to_thread(work, *args))
-        try:
-            return await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await asyncio.wait([task])
-            if not task.cancelled():
-                task.exception()  # nobody asks for it any more
-            raise
+        called_off: asyncio.CancelledError | None = None
+        while not task.done():
+            try:
+                await asyncio.wait([task])
+            except asyncio.CancelledError as exc:  # and it may come again
+                called_off = exc
+        if called_off is None:
+            return task.result()
+        if not task.cancelled():
+            task.exception()  # nobody asks for it any more
+        raise called_off
 
     # ------------------------------------------------------------- preparing
 
@@ -616,6 +622,7 @@ class TrialManager:
         says nothing, no more are started, and those under way still end and count."""
         trouble: Answer | None = None
         coming: asyncio.Task[Answer | None] | None = None
+        called_off = False
         try:
             while trial.status == RUNNING:
                 if coming is not None and coming.done():
@@ -625,8 +632,9 @@ class TrialManager:
                 trouble = _worse(trouble, self._count(trial))
                 if trial.status != RUNNING:
                     return
-                if trouble is not None and coming is not None:
-                    coming.cancel()
+                if trouble is not None and coming is not None and not called_off:
+                    coming.cancel()  # once: again would cut short what it does before it ends
+                    called_off = True
                 going = [run for run in trial.runs if run["outcome"] is None]
                 left = [] if trouble else self._left(trial)
                 if left and coming is None and self._room():
@@ -639,7 +647,8 @@ class TrialManager:
                 await self._next(self._time_left(trial, going))
         finally:
             if coming is not None:
-                coming.cancel()
+                if not called_off:
+                    coming.cancel()
                 await asyncio.wait([coming])  # it may still be ending its command
 
     def _came(self, _task: asyncio.Task[Any]) -> None:
