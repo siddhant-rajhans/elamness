@@ -161,8 +161,11 @@ def test_links_and_packages_stay_behind_and_are_named(tmp_path: Path) -> None:
     assert sorted(path.name for path in placed.rglob("*")) == ["SKILL.md"]
 
 
-def test_the_copy_is_the_skill(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ends", [b"\n", b"\r\n"])
+def test_the_copy_is_the_skill(tmp_path: Path, ends: bytes) -> None:
     made = skill(tmp_path)
+    written = (made / "SKILL.md").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", ends)
+    (made / "SKILL.md").write_bytes(written)
     (made / "scripts").mkdir()
     (made / "scripts" / "run.sh").write_bytes(b"#!/bin/sh\necho hi\n")
     (made / "logo.bin").write_bytes(bytes(range(256)))
@@ -170,6 +173,8 @@ def test_the_copy_is_the_skill(tmp_path: Path) -> None:
     found = skills.read(made)
     placed = skills.place(found, tmp_path / "copy")
     assert placed == tmp_path / "copy" / "tidy"
+    assert (placed / "SKILL.md").read_bytes() == written
+    assert (found.name, found.description) == ("tidy", "Tidies code")
     assert (placed / "logo.bin").read_bytes() == bytes(range(256))
     if not system.WINDOWS:
         assert (placed / "scripts" / "run.sh").stat().st_mode & stat.S_IXUSR

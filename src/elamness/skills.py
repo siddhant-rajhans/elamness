@@ -59,6 +59,7 @@ class Skill:
     digest: str
     files: tuple[str, ...]
     text: str  # SKILL.md as the copy has it
+    newline: str  # how its lines end on disk, so that the copy is the same file
     left_out: tuple[str, ...]  # what the copy goes without, in words
     own_rules: tuple[str, ...]  # what `allowed-tools` would have allowed
     commands: tuple[str, ...]  # what opening it runs
@@ -92,12 +93,14 @@ def read(given: Path | str) -> Skill:
     try:
         if (folder / SKILL_FILE).stat().st_size > MAX_TEXT:
             raise ElamError(f"{folder / SKILL_FILE} is larger than 1 MB")
-        text = (folder / SKILL_FILE).read_text(encoding="utf-8")
+        text = (folder / SKILL_FILE).read_bytes().decode("utf-8")
         digest = _digest(folder, files)
     except UnicodeDecodeError:
         raise ElamError(f"{folder / SKILL_FILE} is not text in UTF-8") from None
     except OSError as exc:
         raise ElamError(f"the skill cannot be read: {exc}") from None
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
     fields, body = _fields(text)
     if _by_hand(fields):
         raise ElamError(
@@ -117,6 +120,7 @@ def read(given: Path | str) -> Skill:
         digest=digest,
         files=tuple(files),
         text=_without(fields, body) if dropped else text,
+        newline=newline,
         left_out=(*dropped, *left),
         own_rules=_rules(fields),
         commands=tuple(
@@ -134,7 +138,7 @@ def place(skill: Skill, folder: Path) -> Path:
         target = made / name
         target.parent.mkdir(parents=True, exist_ok=True)
         if name == SKILL_FILE:
-            target.write_text(skill.text, encoding="utf-8", newline="")
+            target.write_text(skill.text, encoding="utf-8", newline=skill.newline)
         else:
             shutil.copy(skill.source / name, target)  # with its mode, for a script
     return made
