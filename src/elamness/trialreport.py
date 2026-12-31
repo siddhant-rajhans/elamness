@@ -112,9 +112,20 @@ def estimate(trial: TrialView) -> dict[str, Any]:
         "cost_usd": None if each is None else planned(trial) * each,
         "cost_reported": all(task.get("cost_reported") for task in tasks),
         "prices_as_of": _oldest(tasks),
-        "seconds": None if took is None else planned(trial) * took / AT_ONCE,
+        "seconds": None if took is None else planned(trial) * _pace(tasks, took),
         "on_a_plan": alike and all(task.get("billing") == "subscription" for task in tasks),
     }
+
+
+def _pace(tasks: list[dict[str, Any]], agent: float) -> float:
+    """How many seconds pass from the end of one run to the end of the next, when an agent takes
+    so many: several runs go at once, but copies are made one at a time, and checked so too."""
+    tried = [task.get("after") or task.get("before") or {} for task in tasks]
+    ready, check = (
+        sum(float(one.get(key) or 0) for one in tried) / len(tried)
+        for key in ("ready_seconds", "seconds")
+    )
+    return max((ready + agent + check) / AT_ONCE, ready, check)
 
 
 def summary(state: State, trial: TrialView) -> dict[str, Any]:

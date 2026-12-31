@@ -13,7 +13,7 @@ import json
 import shutil
 import time
 from collections import deque
-from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -315,6 +315,7 @@ class SessionManager:
         self._bases: dict[tuple[str, str, str], asyncio.Task[dict[str, Any] | None]] = {}
         self._max_checks = max_checks
         self._check_slots: asyncio.Semaphore | None = None
+        self._trials_check = asyncio.Lock()
         # Whoever reads or writes frozen trees that the log may not name yet goes through
         # it, so that none of them is deleted (copies.py).
         self.gate = copies.Gate()
@@ -2455,14 +2456,15 @@ class SessionManager:
             if self._checks.get(running.worker_id) is running:
                 self._checks.pop(running.worker_id, None)
 
-    def _slots(self) -> asyncio.Semaphore:
+    @contextlib.asynccontextmanager
+    async def check_place(self, of_a_trial: bool = False) -> AsyncIterator[None]:
+        """One of the few places for checks that run at once, for whatever runs a check. All
+        trials share one of them, so that a check of the person's own does not wait for theirs."""
         if self._check_slots is None:
             self._check_slots = asyncio.Semaphore(self._max_checks)
-        return self._check_slots
-
-    def check_slots(self) -> asyncio.Semaphore:
-        """The limit on checks running at once, for anything else that runs a check."""
-        return self._slots()
+        first = self._trials_check if of_a_trial else contextlib.nullcontext()
+        async with first, self._check_slots:
+            yield
 
     async def run_command(
         self, setup: dict[str, Any], folder: Path, scratch: Path | None = None
@@ -2495,7 +2497,7 @@ class SessionManager:
             if hits:
                 self._check_end(running, checking.FIXED_CHANGED, fixed_paths=hits)
                 return
-        async with self._slots():
+        async with self.check_place(bool(worker.trial_id)):
             if running.done:
                 return
             folder = Path(worker.cwd)
@@ -2582,7 +2584,7 @@ class SessionManager:
             )
             if why is not None:
                 return None
-            async with self._slots():
+            async with self.check_place():
                 result = await self.run_command(setup, directory / inside)
             lacked = await asyncio.to_thread(gitinfo.lacked, Path(worker.checkout), directory)
         except (ElamError, OSError):

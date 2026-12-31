@@ -971,7 +971,7 @@ class LandingManager:
             return _Checked()
         if added is not None:
             return _Checked(outcome=ERROR, result=checking.ERROR, why=added)
-        async with self._sessions.check_slots():
+        async with self._sessions.check_place():
             if live.done:
                 return _Checked()
             before = sandbox.protected_present(directory)

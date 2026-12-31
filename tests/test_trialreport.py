@@ -116,6 +116,27 @@ def test_what_it_would_take() -> None:
 
 
 @pytest.mark.parametrize(
+    ("ready", "check", "words"),
+    [
+        # 18 runs of 100 seconds each, two at once; and with what is done around each of them.
+        (0, 0, "About 15m 00s in all."),
+        (10, 50, "About 24m 00s in all."),
+        # Copies are made one at a time, and so do the checks go: the slower of these sets the pace.
+        (300, 20, "About 1h 30m in all."),
+        (5, 200, "About 1h 00m in all."),
+    ],
+)
+def test_the_time_it_takes_has_the_checks_and_the_copies_in_it(
+    ready: float, check: float, words: str
+) -> None:
+    seen = {"result": "passed", "seconds": check, "ready_seconds": ready}
+    one = trial([task(number, after=seen) for number in (1, 2, 3)])
+    assert words in all_of(State(), one)
+    never = [task(number, before=seen, after=None) for number in (1, 2, 3)]
+    assert words in all_of(State(), trial(never)), "where no work ever passed the check"
+
+
+@pytest.mark.parametrize(
     ("change", "words"),
     [
         (

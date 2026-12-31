@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import shlex
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -345,9 +346,10 @@ async def test_what_one_copy_fetched_is_there_for_the_next(
     monkeypatch.setattr(sandbox, "run", run)
     bench = make_bench()
     await bench.did()
-    setup = 'mkdir -p "$npm_config_cache" && echo x >> "$npm_config_cache/log"'
+    setup = 'sleep 0.1; mkdir -p "$npm_config_cache" && echo x >> "$npm_config_cache/log"'
     trial = await bench.begin(setup=setup)
     assert trial.status == "ready"
+    assert all(trial.tasks[0][when]["ready_seconds"] >= 0.1 for when in ("before", "after"))
     assert list(seen.values()) == [[1, 2]], "the two copies its check was tried in"
     assert not any(scratch.exists() for scratch in seen), "not kept while it waits for a yes"
     await bench.go(trial)
@@ -764,6 +766,46 @@ async def test_two_runs_go_at_once_and_one_place_is_left_for_the_person(
     assert trial.status == "finished"
 
 
+async def test_a_run_is_at_work_until_its_check_is_done(make_bench: Callable[..., Bench]) -> None:
+    """Else a slow check lets the agents run on ahead: with a copy on disk for each, and with
+    runs that an early end would have saved."""
+    bench = make_bench()
+    await bench.did(check="sleep 0.4; " + FAIL_ONCE)
+    state, most = bench.core.state, [0]
+
+    def watch(_event: ev.Event) -> None:
+        runs = [run for one in state.trials.values() for run in one.runs]
+        ends = [trials.answer_of(state, state.sessions[run["session_id"]]) for run in runs]
+        most[0] = max(most[0], ends.count(None))
+
+    bench.core.store.subscribe(watch)
+    trial = await bench.begin(go=True)
+    assert (trial.status, len(trial.runs), most[0]) == ("finished", 8, trials.AT_ONCE)
+
+
+async def test_a_check_of_the_persons_own_does_not_wait_for_those_of_a_trial(
+    make_bench: Callable[..., Bench], tmp_path: Path
+) -> None:
+    bench = make_bench()
+    core, state, gate = bench.core, bench.core.state, tmp_path / "gate"
+    gate.touch()
+    waits = f"until test -f {shlex.quote(gate.as_posix())}; do sleep 0.02; done; "
+    await bench.did(check=waits + FAIL_ONCE)
+    trial = await bench.begin()
+    gate.unlink()
+    core.trials.start(trial.id)
+    await until(lambda: len(state.running_checks()) == trials.AT_ONCE)
+
+    own = core.sessions.start(
+        harness="mock", prompt="!write done.txt ok", cwd=bench.repo, check=plain("test -f done.txt")
+    )
+    await until(lambda: any(one.get("result") for one in state.checks.get(own, [])))
+    assert [run["outcome"] for run in trial.runs] == [None, None]
+    gate.touch()
+    await bench.rest(trial)
+    assert trial.status == "finished"
+
+
 async def test_with_room_for_two_sessions_its_runs_go_one_at_a_time(
     make_bench: Callable[..., Bench],
 ) -> None:
@@ -809,9 +851,9 @@ async def test_after_a_restart_it_goes_on_where_it_was(make_bench: Callable[...,
     trial_id = await core.trials.create(cwd=bench.repo, skill=bench.skill(), go=True)
     trial = core.state.trials[trial_id]
     await until(lambda: len(trial.runs) == 5)
+    await until(lambda: sum(run["outcome"] is not None for run in trial.runs) == 3)
     await until(lambda: len(core.state.active_sessions()) == 2)
     counted = [run["session_id"] for run in trial.runs if run["outcome"]]
-    assert len(counted) == 3
     await stop(core)
 
     again = make_bench()
@@ -854,17 +896,19 @@ async def test_a_daemon_that_stops_again_and_again_does_not_spend_without_end(
     assert (trial.status, trial.why, trial.until) == ("paused", trials.STOPPED_OFTEN, None)
 
 
+@pytest.mark.parametrize("slow", ["", "!sleep 0.3\n"])
 async def test_a_full_disk_stops_it_and_it_goes_on_when_there_is_room(
-    make_bench: Callable[..., Bench],
+    make_bench: Callable[..., Bench], slow: str
 ) -> None:
-    bench = make_bench()
+    """Whether it had something to write meanwhile, or only waited for its runs."""
+    bench = make_bench(Apart([slow + ASK] * 20))
     await bench.did()
     core = bench.core
     trial_id = await core.trials.create(cwd=bench.repo, skill=bench.skill(), go=True)
     trial = core.state.trials[trial_id]
-    await until(lambda: sum(run["outcome"] is not None for run in trial.runs) == 2)
+    await until(lambda: sum(run["outcome"] is not None for run in trial.runs) >= 2)
     full(core.store)
-    await bench.rest(trial)
+    await until(lambda: not core.sessions._runs and not core.sessions._checks)
     assert trial.status == "running"
     room(core.store)
     core.settle_unwritten()

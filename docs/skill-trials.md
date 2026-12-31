@@ -22,9 +22,9 @@ elam trial tasks -C ~/code/shop
 
 ```text
 SESSION           SOLVED IN  AGE  CHECK                   PROMPT
-ses_66ef95c27a1a  2 tries    4s   python3 -m unittest -q  Shipping should be free for parcels under 100 grams. Weig...
-ses_9300e6a5f49d  2 tries    6s   python3 -m unittest -q  One pear shows as '1 x pear'. Leave the count out when it...
-ses_acafa0e35919  2 tries    10s  python3 -m unittest -q  The total of an empty cart fails with a ValueError. Make ...
+ses_5a8e8476f2aa  2 tries    7s   python3 -m unittest -q  Shipping should be free for parcels under 100 grams. Weig...
+ses_74b6f7cd094a  2 tries    10s  python3 -m unittest -q  One pear shows as '1 x pear'. Leave the count out when it...
+ses_1754b289699b  2 tries    13s  python3 -m unittest -q  The total of an empty cart fails with a ValueError. Make ...
 
 try a skill on them: elam trial run SKILL
 ```
@@ -44,12 +44,12 @@ ready: 3 runs of each task on each side
 
 try the skill test-first: 18 runs of 3 past tasks
   Each task runs 3 times with the skill and 3 times without it, by claude (claude-sonnet-5-6), 2 at once, each in a fresh copy of the folder as it was. The task's own check says which runs pass.
-  About $2.07 at API prices, going by what the past runs were reported to cost. About 12s in all.
+  About $2.07 at API prices, going by what the past runs were reported to cost. About 14s in all.
   If all 9 runs with it pass, it counts as a help when at most 4 of the 9 without it do.
   ...
 
-  elam trial start trl_a30b828a2faa
-  elam trial cancel trl_a30b828a2faa   (nothing has been spent)
+  elam trial start trl_16273b0a8592
+  elam trial cancel trl_16273b0a8592   (nothing has been spent)
 ```
 
 No agent has run yet. So far Elamness only tried each task's check in clean copies: it has to fail on the folder as it was before the work, and pass on the work that passed then. Otherwise it could not tell a good run from a bad one, and the next past task is looked at instead.
@@ -57,7 +57,7 @@ No agent has run yet. So far Elamness only tried each task's check in clean copi
 Your yes starts the runs:
 
 ```bash
-elam trial start trl_a30
+elam trial start trl_162
 ```
 
 ```text
@@ -122,7 +122,7 @@ A copy has no installed packages and nothing else that git ignores, such as `.en
 ## What it takes
 
 - **Money or plan.** Before you say yes it says what the past runs cost and took. On your own sign-in the runs come off your plan.
-- **Your plan stays usable.** Two runs go at once, and one place is always left for you. Once 80% of a window of your plan is used no more are started: the trial waits until the window starts again, or until you say go on. The folder's budget holds as for every run.
+- **Your plan stays usable, and so does your computer.** Two runs go at once and their checks one at a time, and a place for an agent and for a check of your own is always left. Once 80% of a window of your plan is used no more are started: the trial waits until the window starts again, or until you say go on. The folder's budget holds as for every run.
 - **Nobody has to watch.** When the agent's provider stops a run, it is made again, for that says nothing about the skill. After a restart of the daemon the trial goes on where it was. Where it cannot go on by itself, it waits in your inbox and says why.
 
 The runs do not count in Evals, where your own work does, and what they cost is in Insights.

@@ -27,6 +27,7 @@ import functools
 import math
 import os
 import re
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -528,13 +529,14 @@ class TrialManager:
         self, trial: TrialView, task: dict[str, Any], tree: str, tests: Iterable[str] = ()
     ) -> dict[str, Any]:
         """A task's check in a fresh copy of the folder as it was at `tree`."""
-        setup = task["check"]
+        setup, began = task["check"], time.monotonic()
         async with self._a_place() as place:
             copy = await self._copy(trial, task, tree, place)
+            ready = time.monotonic() - began
             if tests:
                 kept = self._tests_of(trial, task)
                 await asyncio.to_thread(pasttasks.put_tests, kept, tests, copy.top)
-            async with self._sessions.check_slots():
+            async with self._sessions.check_place(of_a_trial=True):
                 there = sandbox.protected_present(copy.cwd)
                 result = await self._sessions.run_command(setup, copy.cwd)
                 appeared = sandbox.appeared(copy.cwd, there)
@@ -548,6 +550,7 @@ class TrialManager:
             "result": outcome,
             "exit_code": result.exit_code,
             "seconds": result.seconds,
+            "ready_seconds": round(ready, 3),
             "number": number,
             "lacked": (lacked or [])[:5],
             "output": checking.tail(result.output, OUTPUT_KEPT),
@@ -649,11 +652,16 @@ class TrialManager:
 
     def _room(self, itself: int = 0) -> bool:
         """Whether one more run may start now, beside those being got ready. One of those asks
-        with `itself` as 1. One place for a session is always left for the person."""
-        coming = self._coming - itself
-        active = self._state.active_sessions()
-        ours = sum(1 for session in active if session.trial_id) + coming
-        taken = len(active) + coming
+        with `itself` as 1. A run is at work until its check is done: else a slow check would let
+        the agents run on ahead, each with a copy on disk, and past the point where the trial
+        could have ended. One place for a session is always left for the person."""
+        coming, sessions = self._coming - itself, self._state.sessions
+        ours = coming + sum(
+            run["outcome"] is None and answer_of(self._state, sessions[run["session_id"]]) is None
+            for trial in self._state.trials.values()
+            for run in trial.runs
+        )
+        taken = len(self._state.active_sessions()) + coming
         return ours < AT_ONCE and (taken + 1 < self._max_active or not taken)
 
     async def _used_up(self, trial: TrialView) -> Answer | None:
