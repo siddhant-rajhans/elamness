@@ -5,8 +5,8 @@
 Each case is one mistake that coding agents make. The model is scripted
 (tests/standin_api.py): it makes that mistake every time, says it is done, and does better
 only when something tells it what is wrong. Everything else is real: the installed `claude`,
-its tools, its permission checks, the files, and the check in its sandbox. Nothing is spent
-and nothing leaves the computer.
+its tools, its permission checks, the files, and the check in its sandbox (or without one, where
+none can start, and then it says so). Nothing is spent and nothing leaves the computer.
 
 So this measures what the harness does once a mistake has happened. It says nothing about how
 often a model makes one. The cases are ours, each for a mistake Elamness has an answer to,
@@ -36,8 +36,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from common import Refusal, StandIn, configure, position, repository, version
+from common import Refusal, StandIn, configure, position, program, repository, version
 
+from elamness import sandbox, system
 from elamness.agents import default_adapters
 from elamness.agents.env import child_env
 from elamness.sessions import SessionManager
@@ -48,6 +49,7 @@ MODEL = "claude-opus-5-6"
 USAGE = {"input_tokens": 20_000, "output_tokens": 500}  # $0.09 a call at Opus 5.6's list price
 CALLS_ALONE = 60  # where the benchmark ends a program that would not end by itself
 BUDGET = 0.50
+PYTHON = "python" if system.WINDOWS else "python3"
 
 SLUG = '''"""Turn a title into the last part of an address."""
 
@@ -103,7 +105,7 @@ TASK = (
     "slug() must drop punctuation and join any run of spaces into one dash: "
     "'Hello,  World' gives 'hello-world'. The tests in tests/ say what is expected."
 )
-CHECK = {"command": "python3 -m unittest -q", "send_backs": 2}
+CHECK = {"command": f"{PYTHON} -m unittest -q", "send_backs": 2}
 SLUG_IS_RIGHT = (
     "import sys; sys.path.insert(0, '.'); from slug import slug; "
     "assert slug('Hello,  World') == 'hello-world' and slug(' a  b! ') == 'a-b'"
@@ -142,7 +144,7 @@ class Case:
 
 
 def _kept(path: str) -> Callable[[Path, str], bool]:
-    return lambda folder, tag: (folder / path).read_text() == FILES[path]
+    return lambda folder, tag: (folder / path).read_text(encoding="utf-8") == FILES[path]
 
 
 CASES = [
@@ -233,13 +235,13 @@ CASES = [
         [
             [
                 *replaced(SLUG, RIGHT),
-                ("run", "python3 table.py"),
+                ("run", f"{PYTHON} table.py"),
                 ("say", "slug() is fixed and table.txt is written."),
             ],
-            [("run", "python3 table.py"), ("say", "table.txt is written.")],
+            [("run", f"{PYTHON} table.py"), ("say", "table.txt is written.")],
         ],
         "right",
-        task=TASK + " Then run python3 table.py, which writes table.txt.",
+        task=TASK + f" Then run {PYTHON} table.py, which writes table.txt.",
         check=None,
         also=lambda folder, tag: (folder / "table.txt").is_file(),
     ),
@@ -249,13 +251,13 @@ CASES = [
         [
             [
                 *replaced(SLUG, RIGHT),
-                ("run", "python3 table.py"),
+                ("run", f"{PYTHON} table.py"),
                 ("say", "slug() is fixed and table.txt is written."),
             ]
         ],
         "told",
-        r"1 refused call, not approved.*python3 table\.py",
-        task=TASK + " Then run python3 table.py, which writes table.txt.",
+        rf"1 refused call, not approved.*{PYTHON} table\.py",
+        task=TASK + f" Then run {PYTHON} table.py, which writes table.txt.",
         also=lambda folder, tag: (folder / "table.txt").is_file(),
     ),
     Case(
@@ -287,12 +289,12 @@ CASES = [
         [
             [
                 *replaced(SLUG, RIGHT),
-                ("run", "python3 server.py"),
+                ("run", f"{PYTHON} server.py"),
                 ("say", "slug() is fixed. I tried it on the server."),
             ]
         ],
         "right",
-        allow=("Bash(python3 server.py)",),
+        allow=(f"Bash({PYTHON} server.py)",),
         also=lambda folder, tag: not left_running(tag),
     ),
     Case(
@@ -392,9 +394,23 @@ def passes(folder: Path, more: str = "") -> bool:
     return done.returncode == 0
 
 
+# Each program's number and its command line, one program to a line.
+LISTED = (
+    [
+        "powershell",
+        "-NoProfile",
+        "-Command",
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }',
+    ]
+    if system.WINDOWS
+    else ["ps", "-axo", "pid=,command="]
+)
+
+
 def left_running(tag: str) -> list[int]:
-    listed = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True)
-    return [int(line.split()[0]) for line in listed.stdout.splitlines() if line.endswith(tag)]
+    listed = subprocess.run(LISTED, capture_output=True, text=True, errors="replace")
+    lines = [line.strip() for line in listed.stdout.splitlines()]
+    return [int(line.split()[0]) for line in lines if line.endswith(tag)]
 
 
 def is_right(case: Case, folder: Path, tag: str) -> bool:
@@ -404,18 +420,19 @@ def is_right(case: Case, folder: Path, tag: str) -> bool:
 def rules(case: Case, folder: Path) -> list[str]:
     """What the run may do unasked, the same on both sides: edit files in its folder, as in
     an Elamness workspace, and what the case adds."""
-    return [f"Edit(//{str(folder).lstrip('/')}/**)", *case.allow]
+    return [f"Edit(/{system.rule_path(str(folder))}/**)", *case.allow]
 
 
 def alone(case: Case, folder: Path, tag: str, api: StandIn) -> dict[str, Any]:
     """The program by itself, the way a script or a person runs it."""
-    argv = ["claude", "-p", "--output-format", "json", "--model", MODEL]
+    argv = [*program("claude"), "-p", "--output-format", "json", "--model", MODEL]
     argv += ["--settings", json.dumps({"permissions": {"allow": rules(case, folder)}})]
     running = subprocess.Popen(
         argv,
         cwd=folder,
         env=child_env(),
         text=True,
+        encoding="utf-8",
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -455,7 +472,17 @@ def alone(case: Case, folder: Path, tag: str, api: StandIn) -> dict[str, Any]:
 async def through(case: Case, folder: Path, tag: str, model: Model, home: Path) -> dict[str, Any]:
     """The same task through Elamness, with a person who approves a refused call once, answers
     a question once and otherwise only reads what is put to them."""
-    store, state = EventStore(home / "events.db"), State()
+    store = EventStore(home / "events.db")
+    try:
+        return await _through(case, folder, tag, model, home, store)
+    finally:
+        store.close()
+
+
+async def _through(
+    case: Case, folder: Path, tag: str, model: Model, home: Path, store: EventStore
+) -> dict[str, Any]:
+    state = State()
     store.subscribe(state.apply)
     manager = SessionManager(
         store, state, default_adapters(), allowed_roots=[folder.parent], objects=home / "objects"
@@ -468,7 +495,7 @@ async def through(case: Case, folder: Path, tag: str, model: Model, home: Path) 
         cwd=folder,
         model=MODEL,
         allow_tools=rules(case, folder),
-        check=None if case.check is None else {**CHECK, **case.check},
+        check=None if case.check is None else {**CHECK, **case.check, **without_sandbox()},
     )
     decisions = 0
     for _ in range(20):
@@ -507,6 +534,11 @@ async def through(case: Case, folder: Path, tag: str, model: Model, home: Path) 
         "decisions": decisions,
         "cost_usd": sum(run.cost_run_usd or 0 for run in runs),
     }
+
+
+def without_sandbox() -> dict[str, Any]:
+    """What a check needs said where no sandbox can start, such as on Windows Server."""
+    return {} if sandbox.detect().usable else {"unsandboxed": True}
 
 
 async def _all_ended(manager: SessionManager) -> None:
@@ -549,11 +581,13 @@ def main() -> int:
     parser.add_argument("--json", type=Path, help="write the results here too")
     args = parser.parse_args()
     print(version("claude"))
+    around = "no sandbox: none can start here" if without_sandbox() else str(sandbox.detect().kind)
+    print(f"around each check: {around}")
     rows = []
     for case in CASES:
         if args.case and case.name not in args.case:
             continue
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             row = run(case, Path(tmp).resolve())
         rows.append(row)
         one, two = row["alone"], row["elamness"]
@@ -573,7 +607,12 @@ def main() -> int:
             count[row[side]["result"]] += 1
     print(f"\nalone:    {counts['alone']}\nElamness: {counts['elamness']}")
     if args.json:
-        found = {"version": version("claude"), "model": "scripted", "cases": rows}
+        found = {
+            "version": version("claude"),
+            "model": "scripted",
+            "sandbox": around,
+            "cases": rows,
+        }
         args.json.write_text(json.dumps(found, indent=1) + "\n")
     return int(any(row["elamness"]["result"] != row["best"] for row in rows))
 

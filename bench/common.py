@@ -13,11 +13,26 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from standin_api import Refusal, StandIn  # noqa: E402
 
+from elamness import system  # noqa: E402
 from elamness.agents.env import child_env  # noqa: E402
 
-__all__ = ["KEY", "Refusal", "StandIn", "configure", "position", "repository", "version"]
+__all__ = [
+    "KEY",
+    "Refusal",
+    "StandIn",
+    "configure",
+    "position",
+    "program",
+    "repository",
+    "version",
+]
 
 KEY = "sk-standin-local-not-a-key"
+
+
+def program(agent: str) -> list[str]:
+    """The words that start an agent's program, found the way Elamness finds it."""
+    return system.command(agent) or [agent]
 
 
 def configure(
@@ -42,7 +57,7 @@ def configure(
     )
     named = {"CODEX_HOME": str(home)}
     subprocess.run(
-        ["codex", "login", "--with-api-key"],
+        [*program("codex"), "login", "--with-api-key"],
         input=KEY + "\n",
         env={**child_env(), **named},
         text=True,
@@ -59,9 +74,10 @@ def repository(folder: Path, files: dict[str, str], unseen: str = "") -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(text)
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
     git = ["git", "-C", str(folder), "-c", "user.name=bench"]
     git += ["-c", "user.email=bench@example.invalid", "-c", "commit.gpgsign=false"]
+    git += ["-c", "core.autocrlf=false"]
     subprocess.run([*git, "init", "-q"], check=True)
     if unseen:
         (folder / ".git" / "info").mkdir(exist_ok=True)
@@ -87,5 +103,7 @@ def position(body: dict[str, Any]) -> tuple[int, int]:
 
 def version(agent: str) -> str:
     """What the program says its version is."""
-    done = subprocess.run([agent, "--version"], capture_output=True, text=True, timeout=30)
+    done = subprocess.run(
+        [*program(agent), "--version"], capture_output=True, text=True, timeout=30
+    )
     return done.stdout.strip()

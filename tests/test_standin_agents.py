@@ -27,7 +27,7 @@ from helpers import wait_until
 from standin_api import StandIn
 
 from elamness import events as ev
-from elamness import procs
+from elamness import procs, system
 from elamness.agents import default_adapters
 from elamness.cli import Client
 from elamness.errors import ElamError
@@ -298,7 +298,7 @@ def _codex_home(
     env = {k: v for k, v in os.environ.items() if not k.startswith(("OPENAI_", "CODEX_"))}
     env["CODEX_HOME"] = str(home)
     login = subprocess.run(
-        ["codex", "login", "--with-api-key"],
+        [*(system.command("codex") or ["codex"]), "login", "--with-api-key"],
         input=KEY + "\n",
         env=env,
         capture_output=True,
