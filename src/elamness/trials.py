@@ -105,7 +105,7 @@ SKILL, TESTS = "skill", "tests"
 
 NO_TASKS = (
     "no past task in this folder can be run again: that takes one that was started with a check, "
-    'for example: elam run --check "pytest -q" "fix the parser"'
+    'for example: elam run claude --check "pytest -q" "fix the parser"'
 )
 PASSES_ALREADY = "its check passes before any work is done, so it cannot tell good work from none"
 NEVER_SOLVED = "its check never passed then, so it is not known whether any run can pass it"

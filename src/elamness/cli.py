@@ -1712,7 +1712,7 @@ def cmd_trial_tasks(args: argparse.Namespace) -> int:
     else:
         print(
             "\nwork you start with a check can be, once it has run, for example:\n"
-            '  elam run --check "pytest -q" "fix the parser"'
+            '  elam run claude --check "pytest -q" "fix the parser"'
         )
     return 0
 

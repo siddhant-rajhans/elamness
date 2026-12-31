@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from test_trials import ASK, FAIL_ONCE, HELPS, sandboxed
 
 from elamness import events as ev
 from elamness import render, trials
-from elamness.cli import CliError
+from elamness.cli import CliError, build_parser
 
 __all__ = ["elam", "sandboxed"]  # fixtures
 
@@ -105,13 +106,20 @@ def test_approving_its_item_starts_it_and_dismissing_it_stops_it(
 
 def test_a_trial_that_cannot_be_made_says_why(elam: Elam, repo: Path, tidy: str) -> None:
     elam("run", "mock", "-C", str(repo), "no check here")
-    assert "no past task in this folder can be run again" in (
-        elam("trial", "run", tidy, "-C", str(repo), code=1)
-    )
+    refused = elam("trial", "run", tidy, "-C", str(repo), code=1)
+    assert "no past task in this folder can be run again" in refused
     out = elam("trial", "tasks", "-C", str(repo))
     assert f"no past task in {repo} can be run again" in out
     assert "1 other conversation cannot be: there was no check, and only a check can say" in out
-    assert 'elam run --check "pytest -q"' in out
+    for said in (refused, out):  # what both say to type is a command that works
+        [line] = [line for line in said.splitlines() if "elam run" in line]
+        words = shlex.split(line[line.index("elam run") :])
+        asked = build_parser().parse_args(words[1:])
+        assert (asked.harness, asked.check, asked.prompt) == (
+            "claude",
+            "pytest -q",
+            ["fix the parser"],
+        )
     elam("run", "mock", "-C", str(repo), "--check", "true", "--check-unsandboxed", "easy")
     out = elam("trial", "run", tidy, "-C", str(repo), code=1)
     assert f"task 1 cannot be used: {trials.PASSES_ALREADY}" in out
