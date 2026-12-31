@@ -19,7 +19,7 @@ Leave it running, and run `elam open` in a second window. It has no sandbox for 
 
 1. Run `Elamness_..._x64-setup.exe`. It is not signed yet, so Windows says "Windows protected your PC": choose **More info**, then **Run anyway**. Where Smart App Control is on, Windows does not run it at all; leave that on, and wait for a signed one.
 2. Open Elamness from the Start menu. It starts the daemon by itself, and shows what a first run still needs.
-3. Without Git, press **Install Git**. Elamness fetches the installer from Git for Windows' own releases on GitHub, runs it only if its SHA-256 is the one written in [setup.py](../src/elamness/setup.py), and installs it for your account alone.
+3. Without Git, press **Install Git**. Elamness fetches the installer from Git for Windows' own releases on GitHub, and runs it only if its SHA-256 is the one written in [setup.py](../src/elamness/setup.py). If you are an administrator, Windows asks you first, and Git is then there for everyone on the computer. Any other account gets it for itself alone.
 4. Install Claude Code with the line shown there, start it once and sign in, then press **Check again**. Nothing needs a restart. Codex works too, once its sandbox is set up ([Codex](#codex)).
 5. **Try a free demo run** needs no agent: the built-in one changes one line in a practice project of its own, for you to accept or send back.
 

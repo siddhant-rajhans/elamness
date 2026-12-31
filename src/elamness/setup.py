@@ -2,8 +2,8 @@
 
 Windows brings no git, and Elamness and the agents both need one. When the person asks for
 it on the web screen, the installer Git for Windows publishes is fetched, compared with the
-hash written here, and run for this account only. Nothing else in Elamness reaches the
-network, and nothing here does unless it is asked.
+hash written here, and run. Nothing else in Elamness reaches the network, and nothing here
+does unless it is asked.
 """
 
 from __future__ import annotations
@@ -49,8 +49,10 @@ GIT_INSTALLERS = {
         "5ff5bb442ad5cfead030b4a3e490dc7e7d74b83f3a6b1ed85c8e66529c36cbff",
     ),
 }
-# For this account, with a window that shows how far it is and asks nothing.
-GIT_OPTIONS = ("/SILENT", "/CURRENTUSER", "/NORESTART", "/SUPPRESSMSGBOXES", "/NOCANCEL", "/SP-")
+# With a window that shows how far it is and asks nothing. Who gets Git is not ours to choose:
+# the installer has Windows ask an administrator, and then installs it for everyone on the
+# computer; any other account gets it for itself alone.
+GIT_OPTIONS = ("/SILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/NOCANCEL", "/SP-")
 INSTALL_TIMEOUT = 900
 # Shown to the person, who runs it in a terminal; Elamness does not.
 CLAUDE_INSTALL = (

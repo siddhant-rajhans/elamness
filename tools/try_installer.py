@@ -16,6 +16,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -162,22 +163,29 @@ def main() -> int:
 
 
 def try_git() -> None:
-    """The real download and the real installer, though this machine has a git already."""
+    """The real download and the real installer, though this machine has a git already. So what
+    counts is the installer's own log: that it finished, and where it put Git, which goes by
+    the account."""
     code = (
-        "import pathlib, platform, tempfile\n"
+        "import pathlib, platform, sys\n"
         "from elamness import setup, system\n"
         "wanted = setup.GIT_INSTALLERS[platform.machine()]\n"
-        "target = pathlib.Path(tempfile.mkdtemp()) / wanted.name\n"
+        "target = pathlib.Path(sys.argv[1]) / wanted.name\n"
         "setup.fetch(wanted, target)\n"
-        "setup._run([str(target), *setup.GIT_OPTIONS])\n"
-        "print(system.windows._usual_places())\n"
+        "setup._run([str(target), *setup.GIT_OPTIONS, '/LOG=' + sys.argv[1] + r'\\log.txt'])\n"
+        "print(*system.windows._usual_places(), sep='\\n')\n"
     )
     began = time.monotonic()
-    done = subprocess.run([str(PYTHON), "-I", "-c", code], env=BARE, capture_output=True, text=True)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as base:
+        argv = [str(PYTHON), "-I", "-c", code, base]
+        done = subprocess.run(argv, env=BARE, capture_output=True, text=True)
+        log = Path(base) / "log.txt"
+        said = log.read_text("utf-8-sig", "replace") if log.is_file() else ""
     print(done.stdout, done.stderr, f"{time.monotonic() - began:.0f} s")
-    git = LOCAL / "Programs" / "Git" / "cmd" / "git.exe"
-    need(done.returncode == 0 and git.is_file(), "Git was fetched, checked and installed")
-    need("AppData" in done.stdout, "and is found without a new PATH")
+    put = re.findall(r"Dest filename: (.+\\cmd)\\git\.exe", said)
+    ended = done.returncode == 0 and "Installation process succeeded" in said
+    need(ended and put, f"Git was fetched, checked and installed: {put or said[-3000:]}")
+    need(put[0] in done.stdout.splitlines(), "and is found without a new PATH")
 
 
 if __name__ == "__main__":

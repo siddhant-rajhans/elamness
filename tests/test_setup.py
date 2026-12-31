@@ -61,14 +61,15 @@ def _on_windows(monkeypatch: pytest.MonkeyPatch, versions: list[str | None]) -> 
     return ran
 
 
-def test_git_is_installed_for_this_account_and_looked_for_again(
+def test_git_is_installed_without_questions_and_looked_for_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ran = _on_windows(monkeypatch, [None, "2.56.1"])
     _answer(monkeypatch, BODY)
     setup.install_git()
     [argv] = ran
-    assert argv[0].endswith("Git.exe") and "/CURRENTUSER" in argv
+    assert argv[0].endswith("Git.exe") and argv[1:] == list(setup.GIT_OPTIONS)
+    assert "/SILENT" in argv and "/SUPPRESSMSGBOXES" in argv
     assert not Path(argv[0]).exists(), "the download is not left behind"
 
 

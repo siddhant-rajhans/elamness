@@ -632,7 +632,7 @@ export function setupSteps(found) {
     words: git.version
       ? `Version ${git.version}`
       : git.can_install
-        ? "Elamness and the agents need it. It is downloaded from Git for Windows, checked, and installed for you alone."
+        ? "Elamness and the agents need it. It is downloaded from Git for Windows, checked and installed. If you are an administrator, Windows asks you first."
         : "Elamness and the agents need it. Install it the way this computer installs programs.",
     install: Boolean(!git.version && git.can_install),
   });

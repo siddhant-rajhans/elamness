@@ -5,6 +5,7 @@ What changed, newest first. Elamness is early: the API and the event fields may 
 ## Not released yet
 
 - `elam land` says what to type when git has no name and email on this computer yet. It showed the start of git's own message, which broke off before the commands.
+- On Windows, **Install Git** says that Windows asks first when you are an administrator. It said Git would be installed for you alone. That is so only for an account that is not one; an administrator's Git is there for everyone on the computer.
 
 ## 0.1.3, 30 December 2026
 
