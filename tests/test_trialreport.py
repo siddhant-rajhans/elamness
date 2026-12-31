@@ -286,6 +286,17 @@ def test_what_is_not_known_of_every_run_is_not_known_of_its_side() -> None:
     ) in finished(state, one)
 
 
+def test_a_side_with_no_run_yet_is_left_out() -> None:
+    state, one = State(), trial([task(1)], times=4, status="running")
+    assert all_of(state, one) == "trying the skill tdd: 0 of 8 runs done\ntask 1: do thing 1"
+    ran(state, one, 1, WITHOUT, [FAILED])
+    assert all_of(state, one) == (
+        "trying the skill tdd: 1 of 8 runs done\n"
+        "0 of 1 run passed without it\n"
+        "task 1: do thing 1: 0 of 1 without it"
+    )
+
+
 def test_a_run_with_no_answer_counts_for_nothing() -> None:
     state, one = State(), trial([task(1)], times=4, status="running")
     ran(state, one, 1, WITH, [PASSED, NO_ANSWER])
@@ -294,7 +305,7 @@ def test_a_run_with_no_answer_counts_for_nothing() -> None:
     assert trialreport.tallies(one) == [odds.Tally(0, 0, 1, 1)]
     assert all_of(state, one) == (
         "trying the skill tdd: 1 of 8 runs done\n"
-        "1 of 1 run passed with it, 0 of 0 without it\n"
+        "1 of 1 run passed with it\n"
         "task 1: do thing 1: 1 of 1 with it"
     )
     found = trialreport.summary(state, one)

@@ -156,13 +156,9 @@ def told(state: State, trial: TrialView, *, beside_runs: bool = False) -> tuple[
 
     sides = {side: side_of(state, trial, side) for side in SIDES}
     has, lacks = sides[WITH], sides[WITHOUT]
-    counts = (
-        f"{has['passed']} of {plural(has['runs'], 'run')} passed with it, "
-        f"{lacks['passed']} of {lacks['runs']} without it"
-    )
+    counts = _counts(sides)
     done = f"{has['runs'] + lacks['runs']} of {plural(planned(trial), 'run')}"
-    counted = (has["runs"] or lacks["runs"]) and not beside_runs
-    so_far = [*([counts] if counted else []), *each_task]
+    so_far = [*([counts] if counts and not beside_runs else []), *each_task]
     if trial.status == RUNNING:
         return f"trying the skill {name}: {done} done", so_far
     if trial.status == PAUSED:
@@ -181,6 +177,16 @@ def told(state: State, trial: TrialView, *, beside_runs: bool = False) -> tuple[
         lines.append(f"It stopped after {done}, for the rest could not change that.")
     lines += [*each_task, *_beside_passing(trial, sides)]
     return f"the skill {name} {head}: {counts}", lines
+
+
+def _counts(sides: Mapping[str, Mapping[str, Any]]) -> str:
+    """How many runs passed on each side. A side that has none yet is left out."""
+    said: list[str] = []
+    for name, side in sides.items():
+        if side["runs"]:
+            all_of_them = side["runs"] if said else f"{plural(side['runs'], 'run')} passed"
+            said.append(f"{side['passed']} of {all_of_them} {name} it")
+    return ", ".join(said)
 
 
 def _luck(trial: TrialView, sides: Mapping[str, Mapping[str, Any]]) -> str:
