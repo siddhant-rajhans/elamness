@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import shutil
 import time
 from collections import deque
@@ -180,6 +179,8 @@ class TrialRun:
     folder: Path
     beside: Path | None = None
     skills_off: tuple[str, ...] = ()
+    # Done once the agent has ended and what it left is frozen, before the check looks at it.
+    before_check: Callable[[], None] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"task": self.task, "side": self.side, "number": self.number}
@@ -307,6 +308,8 @@ class SessionManager:
         self._remove_once()
         # Checks that are running or waiting for a slot, by the worker session they check.
         self._checks: dict[str, _Check] = {}
+        # What a trial wants done before the check of one of its runs, by session.
+        self._before_check: dict[str, Callable[[], None]] = {}
         # The check's run on the untouched base, by repository, tree and check setup, so
         # every round, and every try of a task made from one commit, share a single run.
         self._bases: dict[tuple[str, str, str], asyncio.Task[dict[str, Any] | None]] = {}
@@ -560,6 +563,8 @@ class SessionManager:
             },
         )
         self._runs[session_id] = run
+        if trial is not None and trial.before_check is not None:
+            self._before_check[session_id] = trial.before_check
         task = asyncio.get_running_loop().create_task(self._run(run), name=f"session-{session_id}")
         self._tasks[session_id] = task
         task.add_done_callback(lambda _task, sid=session_id: self._tasks.pop(sid, None))
@@ -610,14 +615,24 @@ class SessionManager:
         return started
 
     def at_work(self) -> dict[str, int]:
-        """How many runs and checks are going or waiting for their turn."""
-        return {"runs": len(self._runs), "checks": len(self._checks)}
+        """How many runs and checks are going or waiting for their turn, but for a trial's,
+        which go with the trial."""
+        own = {session.id for session in self._state.own_sessions()}
+        return {"runs": len(own & self._runs.keys()), "checks": len(own & self._checks.keys())}
 
     async def wait(self, session_id: str) -> None:
         """Return once the session's process has ended and its events are written."""
         task = self._tasks.get(session_id)
         if task is not None:
             await asyncio.shield(task)
+
+    async def wait_for_all(self, session_id: str) -> None:
+        """Return once nothing of a session runs any more, its check included."""
+        await self.wait(session_id)
+        for entry in list(self._state.checks.get(self._session(session_id).root_id, [])):
+            task = self._tasks.get(f"check-{entry.get('check_id')}")
+            if task is not None and entry.get("session_id") == session_id:
+                await asyncio.wait({task})
 
     # ------------------------------------------------------------------- inbox
 
@@ -917,6 +932,7 @@ class SessionManager:
             if (
                 session is None
                 or session.status != "running"
+                or session.trial_id  # a trial gives each of its runs a time limit
                 or run.quiet_item is not None
                 or run.stopped
                 or run.finished
@@ -1950,6 +1966,8 @@ class SessionManager:
                 # What this run approved once ends with it.
                 shutil.rmtree(run.request.once_dir, ignore_errors=True)
             self._runs.pop(run.session_id, None)
+            if run.session_id not in self._checks:
+                self._before_check.pop(run.session_id, None)
 
     async def _freeze_before(self, run: _Run) -> None:
         """Freeze the folder as the run finds it, and record what that is compared with."""
@@ -2446,8 +2464,9 @@ class SessionManager:
         """The limit on checks running at once, for anything else that runs a check."""
         return self._slots()
 
-    async def _run_command(self, setup: dict[str, Any], folder: Path) -> sandbox.SandboxResult:
-        """The person's check command, in `folder`: the one place a session's check runs."""
+    async def run_command(self, setup: dict[str, Any], folder: Path) -> sandbox.SandboxResult:
+        """The person's check command, in `folder`: the one place a session's check runs, and
+        what a trial runs before its sessions."""
         return await sandbox.run(
             checking.argv(setup),
             folder=folder,
@@ -2477,9 +2496,12 @@ class SessionManager:
             if running.done:
                 return
             folder = Path(worker.cwd)
+            get_ready = self._before_check.pop(worker.id, None)
             try:
+                if get_ready is not None:
+                    await asyncio.to_thread(get_ready)
                 before = sandbox.protected_present(folder)
-                result = await self._run_command(setup, folder)
+                result = await self.run_command(setup, folder)
             except (ElamError, OSError) as exc:
                 if not running.done:
                     self._check_end(running, checking.ERROR, why=str(exc))
@@ -2487,8 +2509,10 @@ class SessionManager:
             appeared = sandbox.appeared(folder, before)
         if running.done:
             return
-        async with self.gate.using():
-            after = await asyncio.to_thread(self._after_check, worker, running.review)
+        after: tuple[str | None, list[str], list[str]] = (None, [], [])
+        if not worker.trial_id:  # whose copy is deleted next, and which nobody accepts
+            async with self.gate.using():
+                after = await asyncio.to_thread(self._after_check, worker, running.review)
         tree, paths, hidden = after
         if running.done:
             return
@@ -2556,8 +2580,8 @@ class SessionManager:
             if why is not None:
                 return None
             async with self._slots():
-                result = await self._run_command(setup, directory / inside)
-            lacked = await asyncio.to_thread(_lacked, Path(worker.checkout), directory)
+                result = await self.run_command(setup, directory / inside)
+            lacked = await asyncio.to_thread(gitinfo.lacked, Path(worker.checkout), directory)
         except (ElamError, OSError):
             return None
         finally:
@@ -3734,12 +3758,3 @@ async def _feed(stream: asyncio.StreamWriter | None, text: str) -> None:
         await stream.drain()
     with contextlib.suppress(OSError):
         stream.close()
-
-
-def _lacked(top: Path, copy: Path) -> list[str] | None:
-    """What git ignores in the checkout at `top` that the copy of it does not have, even
-    after the check ran in the copy: what the copy lacked, such as installed packages."""
-    found = gitinfo.ignored(top)
-    if found is None:
-        return None
-    return [path for path in found if not os.path.lexists(copy / path.rstrip("/"))]

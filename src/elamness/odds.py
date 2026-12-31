@@ -59,6 +59,21 @@ def compare(tallies: Iterable[Tally]) -> Verdict:
     return Verdict(HELPED if up < down else HURT, chance)
 
 
+def decided(tallies: Iterable[Tally], times: int) -> bool:
+    """Whether the runs that are left, `times` on each side of each task in all, can no longer
+    make a difference that counts, however they end. Stopping then changes no verdict."""
+    so_far = list(tallies)
+    best = [
+        Tally(one.without_passed, times, one.with_passed + times - one.with_runs, times)
+        for one in so_far
+    ]
+    worst = [
+        Tally(one.without_passed + times - one.without_runs, times, one.with_passed, times)
+        for one in so_far
+    ]
+    return compare(best).word != HELPED and compare(worst).word != HURT
+
+
 def can_tell(tasks: int, times: int) -> bool:
     """Whether a trial of this size could show anything, were the two sides as far apart as
     they can be: every run passes on one and none on the other."""

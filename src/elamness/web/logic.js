@@ -933,7 +933,7 @@ export function copiesRowWords(row) {
 
 /** Runs, checks and landings: "2 agents, 1 check and 1 landing". Empty when there are none. */
 export function countedWords(counts) {
-  const found = [["runs", "agent"], ["checks", "check"], ["landings", "landing"]]
+  const found = [["runs", "agent"], ["checks", "check"], ["landings", "landing"], ["trials", "trial"]]
     .filter(([key]) => counts && counts[key])
     .map(([key, word]) => plural(counts[key], word));
   return found.length > 1 ? `${found.slice(0, -1).join(", ")} and ${found.at(-1)}` : found.join("");

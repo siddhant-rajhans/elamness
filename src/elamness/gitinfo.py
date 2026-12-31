@@ -471,6 +471,48 @@ def ignored(top: Path, limit: int = 2_000) -> list[str] | None:
     return None if len(paths) > limit else paths
 
 
+def lacked(top: Path, copy: Path) -> list[str] | None:
+    """What git ignores in the checkout at `top` that the copy of it does not have, even
+    after the check ran in the copy: what the copy lacked, such as installed packages."""
+    found = ignored(top)
+    if found is None:
+        return None
+    return [path for path in found if not os.path.lexists(copy / path.rstrip("/"))]
+
+
+def names_in(git_dir: Path, store: Path, tree: str) -> list[str] | None:
+    """The files of a frozen tree, relative to its top. None when git cannot read it."""
+    if not tree or not tree.isalnum():
+        return None
+    found = _read_frozen(git_dir, store, "ls-tree", "-r", "-z", "--name-only", tree)
+    return None if found is None else [_text(name) for name in found.split(b"\0") if name]
+
+
+def raw_changes(
+    git_dir: Path, store: Path, before: str, after: str
+) -> list[tuple[str, str, str]] | None:
+    """Each path that differs between two frozen trees, with the mode and the object it has in
+    the second: "000000" and zeros for one that is not in it."""
+    if not before.isalnum() or not after.isalnum():
+        return None
+    found = _read_frozen(git_dir, store, "diff-tree", "-r", "-z", "--no-renames", before, after)
+    if found is None:
+        return None
+    said = [_text(part) for part in found.split(b"\0") if part]
+    rows = [head.split(" ") for head in said[::2]]
+    return [(path, row[1], row[3]) for row, path in zip(rows, said[1::2], strict=True)]
+
+
+def blob(git_dir: Path, store: Path, name: str) -> bytes | None:
+    """The content of one file of a frozen tree, by git's name for it."""
+    return _read_frozen(git_dir, store, "cat-file", "blob", name) if name.isalnum() else None
+
+
+def _read_frozen(git_dir: Path, store: Path, *args: str) -> bytes | None:
+    place = ("--git-dir", str(store / git_dir))
+    return git_bytes(store, *place, *args, env=_object_env(git_dir, store))
+
+
 def materialize(git_dir: Path, store: Path, tree: str, directory: Path) -> str | None:
     """Write the files of a frozen tree into `directory`, which must not exist yet. No
     checkout, index or hook of the repository is used, so the person's own folder and

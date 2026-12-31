@@ -18,7 +18,14 @@ from typing import Any
 
 from . import checking, failures
 from .rules import stored_form
-from .scorecard import _seconds, _within, agent_name, folder_key, model_names, parse_time
+from .scorecard import (
+    _within,
+    agent_name,
+    folder_key,
+    model_names,
+    parse_time,
+    seconds_between,
+)
 from .state import SessionView, State
 
 PERSON = "user"
@@ -36,12 +43,14 @@ def insights(
 ) -> dict[str, Any]:
     """Count the work in `folder` (every folder when None) from sessions created at or
     after `since` (all of them when None). The result is JSON-ready."""
-    sessions = [
+    everyone = [
         session
         for session in state.sessions.values()
         if _within(session.created_at, since)
         and (folder is None or folder_key(state, session) == folder)
     ]
+    # The runs of trials cost something, and are otherwise counted with their trial.
+    sessions = [session for session in everyone if not session.trial_id]
     kept = {session.id: session for session in sessions}
     return {
         "folder": folder,
@@ -50,7 +59,7 @@ def insights(
         "approvals": _approvals(state, kept),
         "refused": _refused(state, kept),
         "checks": _checks(state, kept),
-        "spend": _spend(sessions, model_names(state)),
+        "spend": _spend(everyone, model_names(state)),
         "failures": _failures(sessions),
     }
 
@@ -73,14 +82,14 @@ def _waiting(state: State, kept: dict[str, SessionView], now: datetime | None) -
             continue
         if item.resolved_by != PERSON:
             continue
-        took = _seconds(item.opened_at, item.resolved_at)
+        took = seconds_between(item.opened_at, item.resolved_at)
         if took is not None:
             kinds.setdefault(item.kind, []).append(took)
     every = [took for waits in kinds.values() for took in waits]
     agent = [
         took
         for session in kept.values()
-        if (took := _seconds(session.created_at, session.finished_at)) is not None
+        if (took := seconds_between(session.created_at, session.finished_at)) is not None
     ]
     return {
         "decided": len(every),
@@ -211,14 +220,16 @@ def _checks(state: State, kept: dict[str, SessionView]) -> list[dict[str, Any]]:
 
 
 def _spend(sessions: list[SessionView], names: dict[tuple[str, str], str]) -> list[dict[str, Any]]:
-    """What each agent cost and how long it ran, apart for workers, judges and planners."""
+    """What each agent cost and how long it ran, apart for workers, judges, planners and the
+    runs of trials."""
     found: dict[tuple[str, str, str], dict[str, Any]] = {}
     for session in sessions:
         _, model = agent_name(names, session.harness, session.model, session.requested_model)
+        role = "trial" if session.trial_id else session.role
         row = found.setdefault(
-            (session.role, session.harness, model),
+            (role, session.harness, model),
             {
-                "role": session.role,
+                "role": role,
                 "harness": session.harness,
                 "model": model or None,
                 "runs": 0,
@@ -233,7 +244,7 @@ def _spend(sessions: list[SessionView], names: dict[tuple[str, str], str]) -> li
         if isinstance(cost, int | float) and not isinstance(cost, bool):
             row["cost_usd"] = (row["cost_usd"] or 0.0) + float(cost)
             row["cost_runs"] += 1
-        took = _seconds(session.created_at, session.finished_at)
+        took = seconds_between(session.created_at, session.finished_at)
         if took is not None:
             row["seconds"] += took
             row["timed_runs"] += 1

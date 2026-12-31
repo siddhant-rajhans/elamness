@@ -77,6 +77,17 @@ TASK_CLOSED = "task.closed"
 # never a send-back.
 PASSED_OVER = "passed_over"
 
+# A trial of a skill: tasks from the past, each run again a few times with the skill and a few
+# times without it (trials.py). `trial_id` is in the data of each, and on every session that is
+# one of its runs.
+TRIAL_CREATED = "trial.created"
+TRIAL_TASK_TRIED = "trial.task_tried"
+TRIAL_PREPARED = "trial.prepared"
+TRIAL_STARTED = "trial.started"
+TRIAL_RUN_COUNTED = "trial.run_counted"
+TRIAL_PAUSED = "trial.paused"
+TRIAL_FINISHED = "trial.finished"
+
 # A landing: work a person accepted, put onto a branch of their own repository as a commit,
 # because that person asked for it. Its session id is the conversation's first session, its
 # workspace id the workspace the work was done in, and `landing_id` is in its data.
@@ -125,6 +136,13 @@ ALL_TYPES = frozenset(
         TASK_ATTEMPT_STARTED,
         TASK_SETTLED,
         TASK_CLOSED,
+        TRIAL_CREATED,
+        TRIAL_TASK_TRIED,
+        TRIAL_PREPARED,
+        TRIAL_STARTED,
+        TRIAL_RUN_COUNTED,
+        TRIAL_PAUSED,
+        TRIAL_FINISHED,
         LANDING_REQUESTED,
         LANDING_STARTED,
         LANDING_PREPARED,

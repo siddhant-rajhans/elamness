@@ -655,11 +655,15 @@ def cmd_stop(args: argparse.Namespace) -> int:
         return 0
     print("stopped")
     landings = {"landings": answer["interrupted"].pop("landings")}
+    trials = {"trials": answer["interrupted"].pop("trials", 0)}
     if counted(answer["interrupted"]):
         said = counted(answer["interrupted"])
         print(f"interrupted {said}: what was done so far waits in the inbox, and can go on there")
     if counted(landings):
         print(f"interrupted {counted(landings)}: ask for it again with elam land")
+    if counted(trials):
+        goes = "it goes" if trials["trials"] == 1 else "they go"
+        print(f"interrupted {counted(trials)}: {goes} on when the daemon runs again")
     again = _daemon_line(args, health, client.port)
     print(f"start it again the way you did before, for example: {again}")
     return 0

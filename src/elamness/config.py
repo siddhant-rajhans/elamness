@@ -54,6 +54,11 @@ class Paths:
         return self.home / "landings"
 
     @property
+    def trials(self) -> Path:
+        """Where a trial keeps its copy of the skill it is about, while it lasts."""
+        return self.home / "trials"
+
+    @property
     def once(self) -> Path:
         """Where a run's calls approved once are marked used (see agents/once.py)."""
         return self.home / "once"
@@ -73,6 +78,7 @@ class Paths:
             self.home / "daemon.lock",
             self.objects,
             self.landings,
+            self.trials,
             self.once,
         ]
 
@@ -81,6 +87,7 @@ class Paths:
         system.private_directory(self.workspaces)
         self.objects.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.landings.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.trials.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Made here, so that agents' deny rules for it cover what is put in it later.
         self.once.mkdir(parents=True, exist_ok=True, mode=0o700)
         return self

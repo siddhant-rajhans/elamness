@@ -656,7 +656,7 @@ class CodexAdapter:
         """Codex reads skills from the project and the person's own folders, and has no option
         that adds a folder or switches a skill off beside what its configuration says."""
         person = (Path.home() / ".agents" / "skills", Path("/etc/codex/skills"))
-        return SkillPlaces(".agents/skills", person)
+        return SkillPlaces(".agents/skills", person, needs_git=True)
 
     def parser(self) -> CodexParser:
         return CodexParser()

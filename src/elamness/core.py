@@ -26,6 +26,7 @@ from .sessions import SessionManager
 from .state import State
 from .store import EventStore, disk_full
 from .tasks import TaskManager
+from .trials import TrialManager
 from .workspaces import WorkspaceManager
 
 HARNESS_CACHE_SECONDS = 30.0
@@ -148,6 +149,17 @@ class Core:
         # Last: landings an earlier daemon left unfinished are settled from the log.
         self.landings = LandingManager(self.store, self.state, self.sessions, self.paths)
         self.copies = CopyKeeper(self.store, self.state, self.paths.objects, self.sessions)
+        # What an earlier daemon left of a trial goes on at the first look (watch_retries).
+        self.trials = TrialManager(
+            self.store,
+            self.state,
+            self.sessions,
+            self.adapters,
+            self.paths,
+            max_active=max_active,
+            check_ready=self.check_ready,
+            loop_of=lambda: self.hub.loop,
+        )
         self._harness_cache: tuple[float, list[dict[str, Any]]] | None = None
 
     async def harnesses(self, refresh: bool = False) -> list[dict[str, Any]]:
@@ -181,9 +193,9 @@ class Core:
         return await asyncio.to_thread(sandbox.reaches_here)
 
     def at_work(self) -> dict[str, int]:
-        """How many runs, checks and landings are going or waiting their turn. The log is not
-        asked: with a full disk it still names runs that have ended."""
-        return {**self.sessions.at_work(), **self.landings.at_work()}
+        """How many runs, checks, landings and trials are going or waiting their turn. The log is
+        not asked: with a full disk it still names runs that have ended."""
+        return {**self.sessions.at_work(), **self.landings.at_work(), **self.trials.at_work()}
 
     def busy(self) -> bool:
         """Whether there is any."""
@@ -200,9 +212,9 @@ class Core:
             self.awake.release()
 
     async def watch_retries(self) -> None:
-        """Start each held run's retry once its time has come, and ask about each run gone
-        quiet, until cancelled. The first look is at once, so a retry that came due while
-        the daemon was down starts now."""
+        """Start each held run's retry once its time has come, go on with each trial that can,
+        and ask about each run gone quiet, until cancelled. The first look is at once, so a
+        retry that came due while the daemon was down starts now."""
         while True:
             with contextlib.suppress(Exception):  # the next look tries again
                 self.settle_unwritten()
@@ -210,6 +222,8 @@ class Core:
                 self.sessions.retry_due()
             with contextlib.suppress(Exception):
                 self.sessions.watch_quiet()
+            with contextlib.suppress(Exception):
+                self.trials.look()
             await asyncio.sleep(self._retry_every)
 
     def settle_unwritten(self) -> None:
@@ -233,14 +247,17 @@ class Core:
         await asyncio.to_thread(sandbox.remove_scratch, self._scratch_left)
 
     async def watch_copies(self) -> None:
-        """Delete the copies of folders whose time has come, until cancelled. A look that could
-        not delete them all is followed by another soon, and later each time."""
+        """Delete the copies of folders whose time has come, and what trials left of theirs,
+        until cancelled. A look that could not delete them all is followed by another soon, and
+        later each time."""
         again = self._copies_soon
         await asyncio.sleep(again)
         while True:
             done = False
             with contextlib.suppress(Exception):  # the next look tries again
                 done = await self.copies.look()
+            with contextlib.suppress(Exception):
+                await self.trials.tidy()
             if done:
                 again = self._copies_soon
             await asyncio.sleep(self._copies_every if done else again)
@@ -259,6 +276,7 @@ class Core:
         with contextlib.suppress(Exception):  # what was put off is known only here
             self.settle_unwritten()
         self.copies.stop()
+        self.trials.stop()  # first, or it would start the next run as one is interrupted
         self.landings.interrupt_all()
         self.sessions.interrupt_all()  # anyone following a session sees it end...
         self.hub.close()  # ...and only then do the streams close

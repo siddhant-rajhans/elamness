@@ -25,8 +25,8 @@ def is_are(count: Any) -> str:
 
 
 def counted(counts: dict[str, int]) -> str:
-    """Runs, checks and landings: "2 agents, 1 check and 1 landing". Empty when there are none."""
-    names = {"runs": "agent", "checks": "check", "landings": "landing"}
+    """What is going: "2 agents, 1 check and 1 landing". Empty when nothing is."""
+    names = {"runs": "agent", "checks": "check", "landings": "landing", "trials": "trial"}
     found = [plural(counts[key], word) for key, word in names.items() if counts.get(key)]
     return " and ".join(part for part in (", ".join(found[:-1]), *found[-1:]) if part)
 

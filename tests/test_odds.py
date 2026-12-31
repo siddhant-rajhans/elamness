@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fractions import Fraction
-from itertools import combinations, product
+from itertools import combinations, combinations_with_replacement, product
 
 import pytest
 
@@ -61,6 +61,30 @@ def test_what_counts_as_a_difference() -> None:
 def test_nothing_to_compare_is_no_difference() -> None:
     for tallies in ([], [Tally(0, 0, 0, 0)], [Tally(3, 3, 0, 0)], [Tally(2, 2, 2, 2)]):
         assert odds.compare(tallies) == odds.Verdict(odds.NO_DIFFERENCE, Fraction(1))
+
+
+@pytest.mark.parametrize(("tasks", "times"), [(1, 4), (1, 5), (2, 3), (3, 2)])
+def test_stopping_early_never_changes_the_verdict(tasks: int, times: int) -> None:
+    """Every state a trial can be in after some of its runs, against every way it can end."""
+    counts = [(runs, passed) for runs in range(times + 1) for passed in range(runs + 1)]
+    sides = list(product(counts, repeat=2))
+    stopped = 0
+    for state in combinations_with_replacement(sides, tasks):
+        now = [Tally(a_passed, a, b_passed, b) for (a, a_passed), (b, b_passed) in state]
+        ends = product(
+            *(
+                [
+                    Tally(one.without_passed + i, times, one.with_passed + j, times)
+                    for i in range(times - one.without_runs + 1)
+                    for j in range(times - one.with_runs + 1)
+                ]
+                for one in now
+            )
+        )
+        may_differ = any(odds.compare(end).word != odds.NO_DIFFERENCE for end in ends)
+        assert odds.decided(now, times) is not may_differ
+        stopped += not may_differ
+    assert stopped
 
 
 def test_how_large_a_trial_has_to_be() -> None:

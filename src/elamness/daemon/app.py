@@ -928,6 +928,7 @@ async def _lifespan(app: Starlette) -> AsyncIterator[None]:
         yield
     finally:
         core.copies.stop()
+        core.trials.stop()
         for watcher in (left, retries, copies):
             watcher.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -935,6 +936,7 @@ async def _lifespan(app: Starlette) -> AsyncIterator[None]:
         core.hub.close()
         await core.sessions.shutdown()
         await core.landings.shutdown()
+        await core.trials.shutdown()
         awake.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await awake

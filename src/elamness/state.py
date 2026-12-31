@@ -432,6 +432,66 @@ class TaskView:
         return asdict(self)
 
 
+# The states of a trial that something still follows.
+TRIAL_OPEN = frozenset({"preparing", "ready", "running", "paused"})
+
+
+@dataclass
+class TrialView:
+    """A trial of a skill, folded from the trial.* events and the sessions that are its runs.
+
+    `status` is "preparing" while its tasks' checks are tried out, "ready" when it waits for the
+    person's yes, "running", "paused", and then how it ended: "finished", "cancelled" or
+    "impossible". Each of `tasks` is a past task with what trying its check said: `fits` is None
+    until then. Each of `runs` is one run: its session, which run it is, and once it ended its
+    `outcome`: "passed", "failed" or "no_answer".
+    """
+
+    id: str
+    folder: str
+    skill: dict[str, Any] = field(default_factory=dict)
+    # The agent has the skill already: a run without it has it switched off.
+    installed: bool = False
+    harness: str = ""
+    model: str | None = None
+    tasks: list[dict[str, Any]] = field(default_factory=list)
+    wanted: int = 0  # how many of the tasks it needs: it looks for as many that fit
+    times: int = 0  # how often each task runs on each side; before it is ready, as asked for
+    allow_tools: list[str] = field(default_factory=list)
+    setup: str | None = None  # the person's command that gets a fresh copy ready
+    minutes: float | None = None  # how long one run may take, when the person said
+    go: bool = False  # the person said yes before it was ready
+    status: str = "preparing"
+    why: str | None = None
+    until: str | None = None  # when a pause ends by itself
+    # It waits to leave the person some of their plan; and they said to go on all the same.
+    spares_plan: bool = False
+    all_plan: bool = False
+    runs: list[dict[str, Any]] = field(default_factory=list)
+    result: dict[str, Any] | None = None
+    item_id: str | None = None
+    created_at: str = ""
+    created_seq: int = 0
+    started_at: str | None = None
+    # How often it went on by itself since a run last had an answer or the person said yes.
+    goes: int = 0
+    finished_at: str | None = None
+
+    @property
+    def open(self) -> bool:
+        return self.status in TRIAL_OPEN
+
+    def task(self, number: int) -> dict[str, Any] | None:
+        return next((task for task in self.tasks if task.get("number") == number), None)
+
+    def fitting(self) -> list[dict[str, Any]]:
+        """The tasks it repeats: those whose check can tell a good run from a bad one."""
+        return [task for task in self.tasks if task.get("fits")][: self.wanted]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 # The states a landing can end in, and the two before it ends.
 LANDING_WAITING = frozenset({"queued", "running"})
 LANDED = "landed"
@@ -535,6 +595,8 @@ class State:
         self.checks: dict[str, list[dict[str, Any]]] = {}
         # Tasks, by id.
         self.tasks: dict[str, TaskView] = {}
+        # Trials of skills, by id.
+        self.trials: dict[str, TrialView] = {}
         # Landings, by id, in the order they were asked for.
         self.landings: dict[str, LandingView] = {}
         # How many days copies are kept once nothing needs them; None is for good.
@@ -634,6 +696,7 @@ class State:
             session = self.sessions.get(session.judges, session)
         root = self.sessions.get(session.root_id, session) if session is not None else None
         plan = self.plans.get(str(item.data.get("plan_id") or (root and root.plan_id) or ""))
+        trial = self.trials.get(str(item.data.get("trial_id") or ""))
         task = self.tasks.get(str(item.data.get("task_id") or "")) if root is None else None
         space = self.workspaces.get(
             (root and root.workspace_id) or (plan and plan.workspace_id) or ""
@@ -645,6 +708,7 @@ class State:
             or (space and space.repo)
             or (root and (root.folder or root.cwd))
             or (plan and plan.cwd)
+            or (trial and trial.folder)
         )
         found = {
             "task": asked if len(asked) <= ABOUT_SHOWN else asked[: ABOUT_SHOWN - 3] + "...",
@@ -655,10 +719,12 @@ class State:
 
     def newest_sessions(self, count: int) -> list[SessionView]:
         """The newest COUNT sessions and every one still going, each with the rest of its
-        conversation and its judges, oldest first."""
-        everyone = list(self.sessions.values())
+        conversation and its judges, oldest first. A trial's runs are not among them: they are
+        many, and are listed with their trial."""
+        everyone = self.own_sessions()
+        going = [one for one in self.active_sessions() if not one.trial_id]
         roots: dict[str, None] = {}
-        for session in [*everyone[-count:], *self.active_sessions()]:
+        for session in [*everyone[-count:], *going]:
             judged = self.sessions.get(session.judges or "")
             for one in (session, judged):
                 if one is not None:
@@ -668,6 +734,10 @@ class State:
             for one in self.with_judges(root_id):
                 found[one.id] = one
         return sorted(found.values(), key=lambda session: session.created_seq)
+
+    def own_sessions(self) -> list[SessionView]:
+        """Every session but the runs of trials, oldest first."""
+        return [session for session in self.sessions.values() if not session.trial_id]
 
     def repo_at(self, path: str) -> str | None:
         """The repository of the workspace at PATH, from what the log recorded."""
@@ -722,6 +792,10 @@ class State:
 
         if kind in (ev.TASK_CREATED, ev.TASK_ATTEMPT_STARTED, ev.TASK_SETTLED, ev.TASK_CLOSED):
             self._apply_task(event)
+            return
+
+        if kind.startswith("trial."):
+            self._apply_trial(event)
             return
 
         if kind in (
@@ -860,6 +934,10 @@ class State:
             self._runs_of.setdefault(session.root_id, []).append(session)
             if session.judges:
                 self._judges_of.setdefault(session.judges, []).append(session)
+            trial = self.trials.get(session.trial_id or "")
+            if trial is not None and session.trial:
+                row = {**session.trial, "session_id": session.id, "outcome": None, "why": None}
+                trial.runs.append({**row, "opened": None})
             return
 
         session = self.sessions.get(event.session_id or "")
@@ -1199,6 +1277,64 @@ class State:
             task.outcome = data.get("outcome")
             task.chosen = data.get("attempt")
             task.closed_at = event.ts
+
+    def _apply_trial(self, event: Event) -> None:
+        data = event.data
+        trial_id = str(data.get("trial_id") or "")
+        if event.type == ev.TRIAL_CREATED and trial_id:
+            self.trials[trial_id] = TrialView(
+                id=trial_id,
+                folder=data.get("folder", ""),
+                skill=dict(data.get("skill") or {}),
+                installed=bool(data.get("installed")),
+                harness=data.get("harness", ""),
+                model=_text_or_none(data.get("model")),
+                tasks=[{"fits": None, "why": None, **task} for task in data.get("tasks") or []],
+                wanted=int(data.get("wanted") or 0),
+                times=int(data.get("times") or 0),
+                allow_tools=list(data.get("allow_tools") or []),
+                setup=_text_or_none(data.get("setup")),
+                minutes=data.get("minutes") if _number(data.get("minutes")) else None,
+                go=bool(data.get("go")),
+                created_at=event.ts,
+                created_seq=event.seq,
+            )
+            return
+        trial = self.trials.get(trial_id)
+        if trial is None or not trial.open:
+            return
+        if event.type == ev.TRIAL_TASK_TRIED:
+            task = trial.task(int(data.get("task") or 0))
+            if task is not None:
+                said = ("fits", "why", "before", "after", "tests")
+                task.update({key: data.get(key) for key in said})
+        elif event.type == ev.TRIAL_PREPARED:
+            trial.status, trial.times = "ready", int(data.get("times") or trial.times)
+            trial.why, trial.item_id = data.get("why"), data.get("item_id")
+        elif event.type == ev.TRIAL_STARTED:
+            by_hand = event.actor == "user"
+            trial.all_plan = trial.all_plan or (by_hand and trial.spares_plan)
+            trial.status, trial.why, trial.until = "running", None, None
+            trial.spares_plan = False
+            trial.started_at = trial.started_at or event.ts
+            trial.goes = 0 if by_hand else trial.goes + 1
+        elif event.type == ev.TRIAL_RUN_COUNTED:
+            for run in trial.runs:
+                if run["session_id"] == event.session_id and run["outcome"] is None:
+                    run.update({key: data.get(key) for key in ("outcome", "why", "opened")})
+                    if run["outcome"] in ("passed", "failed"):
+                        trial.goes = 0
+        elif event.type == ev.TRIAL_PAUSED:
+            trial.status, trial.why = "paused", data.get("why")
+            trial.until = _text_or_none(data.get("until"))
+            trial.spares_plan = bool(data.get("spares_plan"))
+            trial.item_id = data.get("item_id") or trial.item_id
+        elif event.type == ev.TRIAL_FINISHED:
+            trial.status = data.get("outcome") or "finished"
+            trial.why, trial.until = data.get("why"), None
+            trial.result = data.get("result")
+            trial.item_id = data.get("item_id") or trial.item_id
+            trial.finished_at = event.ts
 
     def _apply_plan(self, event: Event) -> None:
         data = event.data

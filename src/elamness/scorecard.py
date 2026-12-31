@@ -50,7 +50,8 @@ def scorecard(
 
     `folder` is a key as `SessionManager.folder_of` gives it. The result is JSON-ready.
     """
-    workers = [s for s in state.sessions.values() if s.role == "worker"]
+    # A trial's runs repeat past work and are decided by nobody: they are counted with it.
+    workers = [s for s in state.own_sessions() if s.role == "worker"]
     members: dict[str, list[SessionView]] = {}
     for session in sorted(workers, key=lambda s: s.created_seq):
         members.setdefault(session.root_id or session.id, []).append(session)
@@ -84,9 +85,12 @@ def folder_key(state: State, session: SessionView) -> str:
     """The folder a session's work counts for, from what the log recorded.
 
     The same key saved rules use: a workspace's source repository, else the checkout the
-    run was in, else its directory. Nothing is looked up on disk, so a log from another
-    machine, or about folders that are gone, still gives the same keys.
+    run was in, else its directory. A trial's run was in a copy of the folder it counts for.
+    Nothing is looked up on disk, so a log from another machine, or about folders that are
+    gone, still gives the same keys.
     """
+    if session.trial_id and session.folder:
+        return session.folder
     workspace = state.workspaces.get(session.workspace_id or "")
     if workspace is not None and workspace.repo:
         return workspace.repo
@@ -201,7 +205,7 @@ def _count_conversation(
     for run in runs:
         row["refused"] += run.denials
         _add_cost(row, run)
-        took = _seconds(run.created_at, run.finished_at)
+        took = seconds_between(run.created_at, run.finished_at)
         if took is not None:
             row["seconds"] += took
             row["timed_runs"] += 1
@@ -579,7 +583,7 @@ def _within(stamp: str, since: datetime | None) -> bool:
     return found is not None and found >= since
 
 
-def _seconds(start: str, end: str | None) -> float | None:
+def seconds_between(start: str, end: str | None) -> float | None:
     began, ended = parse_time(start), parse_time(end)
     if began is None or ended is None or ended < began:
         return None

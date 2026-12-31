@@ -109,6 +109,8 @@ class SkillPlaces:
     # off for a single run (RunRequest.skills_off).
     beside: bool = False
     switches: bool = False
+    # Whether it runs in a git repository only.
+    needs_git: bool = False
 
 
 class StreamParser(Protocol):

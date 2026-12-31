@@ -30,7 +30,15 @@ from typing import TYPE_CHECKING, Any
 from . import events as ev
 from . import gitinfo, system
 from .errors import Conflict, ElamError
-from .state import ACTIVE_STATUSES, LANDED, LANDING_ENDS, NOTHING, SessionView, State
+from .state import (
+    ACTIVE_STATUSES,
+    LANDED,
+    LANDING_ENDS,
+    NOTHING,
+    SessionView,
+    State,
+    TrialView,
+)
 from .store import EventStore
 
 if TYPE_CHECKING:
@@ -57,6 +65,7 @@ _OBJECT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 RUNNING = "still running"
 WAITING = "waiting for you"
 UNLANDED = "accepted but not landed"
+TRIED = "a part of a trial"
 RECENT = "too recent"
 
 
@@ -127,6 +136,8 @@ def why_kept(state: State, root_id: str) -> str | None:
         plan = state.plans.get(one.plan_id or "")
         if plan and plan.status in ("planning", "waiting"):
             return RUNNING if plan.status == "planning" else WAITING
+    if any(trial.open for trial in _trials_of(state, root_id)):
+        return TRIED
     accepted = state.accepted.get(root_id) or {}
     workspace = state.workspaces.get(members[0].workspace_id or "") if members else None
     if accepted.get("tree") and workspace and workspace.status == "active":
@@ -135,6 +146,17 @@ def why_kept(state: State, root_id: str) -> str | None:
         if accepted.get("item_id") not in done:
             return UNLANDED
     return None
+
+
+def _trials_of(state: State, root_id: str) -> list[TrialView]:
+    """The trials that a conversation is a run of, or that repeat it."""
+    root = state.sessions.get(root_id)
+    return [
+        trial
+        for trial in state.trials.values()
+        if (root and root.trial_id == trial.id)
+        or any(task.get("session_id") == root_id for task in trial.tasks)
+    ]
 
 
 def settled_at(state: State, root_id: str) -> str:
@@ -146,6 +168,7 @@ def settled_at(state: State, root_id: str) -> str:
         item.resolved_at or item.opened_at for item in state.items_of(one.id for one in members)
     ]
     moments += [one.finished_at or one.created_at for one in state.landings_of(root_id)]
+    moments += [one.finished_at or one.created_at for one in _trials_of(state, root_id)]
     for one in members:
         workspace = state.workspaces.get(one.workspace_id or "")
         task = state.tasks.get(one.task_id or "")
@@ -261,20 +284,24 @@ class CopyKeeper:
 
     async def listing(self) -> dict[str, Any]:
         """What is kept, folder by folder, the largest first."""
-        held = self._held()
+        # Each run of a trial has a store of its own, for one and the same folder.
+        folders: dict[Path, dict[Path, _Held]] = {}
+        for own, one in self._held().items():
+            folders.setdefault(one.folder, {})[own] = one
         days = self._state.copies_days
         sizes = await asyncio.to_thread(self._sizes)
         rows = []
-        for own, one in held.items():
-            why = {root: why_kept(self._state, root) for root in one.trees}
-            free = [settled_at(self._state, root) for root in one.trees if not why[root]]
+        for folder, held in folders.items():
+            roots = dict.fromkeys(root for one in held.values() for root in one.trees)
+            why = {root: why_kept(self._state, root) for root in roots}
+            free = [settled_at(self._state, root) for root in roots if not why[root]]
             first = _moment(min(free)) + timedelta(days=days) if free and days else None
             rows.append(
                 {
-                    "folder": str(one.folder),
-                    "plain": one.plain,
-                    "bytes": sizes.pop(own.name, 0),
-                    "conversations": len(one.trees),
+                    "folder": str(folder),
+                    "plain": all(one.plain for one in held.values()),
+                    "bytes": sum(sizes.pop(own.name, 0) for own in held),
+                    "conversations": len(roots),
                     "needed": [
                         {**self._row(root), "why": said} for root, said in why.items() if said
                     ],
@@ -304,7 +331,9 @@ class CopyKeeper:
                 own = gitinfo.store_of(Path(session.git_dir), self._objects)
                 stores[session.git_dir] = own
             if own not in found:
-                folder = session.cwd if session.plain else session.folder or session.cwd
+                # A trial's run worked in a copy of the folder it is about.
+                its_own = session.plain and not session.trial_id
+                folder = session.cwd if its_own else session.folder or session.cwd
                 found[own] = _Held(Path(folder), session.plain)
             found[own].trees.setdefault(owner(self._state, session), set()).update(trees)
         for one in found.values():

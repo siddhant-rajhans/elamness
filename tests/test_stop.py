@@ -56,7 +56,8 @@ def test_what_is_at_work_in_words() -> None:
 def test_a_daemon_with_nothing_to_do_stops_once_it_has_answered(daemon: Running) -> None:
     status, answer = ask(daemon)
     assert status == 200
-    assert answer == {"stopping": True, "interrupted": {"runs": 0, "checks": 0, "landings": 0}}
+    nothing = {"runs": 0, "checks": 0, "landings": 0, "trials": 0}
+    assert answer == {"stopping": True, "interrupted": nothing}
     assert ended(daemon) and daemon.daemon.asked
     assert not (daemon.home / "daemon.json").exists()
 
@@ -155,6 +156,18 @@ def test_a_landing_that_was_cut_off_is_asked_for_again(
     out = elam("stop", "--now")
     assert "interrupted 2 landings: ask for it again with elam land" in out
     assert "waits in the inbox" not in out
+
+
+def test_a_trial_that_was_cut_off_goes_on_by_itself(
+    elam: Elam, daemon: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    health = daemon.client.request("GET", "/v1/health")
+    interrupted = {"runs": 0, "checks": 0, "landings": 0, "trials": 1}
+    answers(monkeypatch, health, {"stopping": True, "interrupted": interrupted})
+    monkeypatch.setattr(cli, "in_use", lambda _: False)
+    out = elam("stop", "--now")
+    assert "interrupted 1 trial: it goes on when the daemon runs again" in out
+    assert "waits in the inbox" not in out and "elam land" not in out
 
 
 def test_elam_stop_says_when_it_takes_too_long(
