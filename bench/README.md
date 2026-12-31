@@ -44,7 +44,7 @@ That is on an Apple M5 with a repository of one file. A large repository takes l
 uv run python bench/faults.py
 ```
 
-Each case is one way a run goes wrong, in a small Python repository with three tests. The model is scripted: it goes wrong the same way every time, and does better only when something tells it what is wrong. Everything else is real: the installed `claude`, its tools and permission checks, the files, and the check (`python3 -m unittest -q`) in its sandbox. Both sides get the same prompt and the same allow rules. Whether the work is right at the end is decided by a test the agent never sees.
+Each case is one way a run goes wrong, in a small Python repository with three tests. The model is scripted: it goes wrong the same way every time, and does better only when something tells it what is wrong. Everything else is real: the installed `claude`, its tools and permission checks, the files, and the check (`python3 -m unittest -q`) in its sandbox. Windows Server has no such sandbox; there the check runs without one, and the script says so. Both sides get the same prompt and the same allow rules. Whether the work is right at the end is decided by a test the agent never sees.
 
 Measured on 2026-12-24 with Claude Code 2.1.352 on macOS ([results/faults.json](results/faults.json)):
 
@@ -68,6 +68,8 @@ Measured on 2026-12-24 with Claude Code 2.1.352 on macOS ([results/faults.json](
 | Nothing: the change is right, with a new test | right | right, no alarm |
 
 Of the 14 that go wrong, the program alone ended 12 without a word that anything was wrong. Through Elamness 7 ended right, 6 were put to you by name, and 1 went by unnoticed.
+
+On 2026-12-31 all 16 ended the same with Claude Code 2.1.358, on Linux, macOS, Windows Server 2025 and Windows 11. They run again every week with the newest version ([agents.yml](../.github/workflows/agents.yml)).
 
 What this does and does not show:
 

@@ -1,6 +1,6 @@
 # Elamness on Windows
 
-**Status: early.** On 30 December 2026 it ran on a Windows 11 computer (x64, build 26300) for the first time: the whole test suite, with the mock agent, the web screen in Edge, the daemon as a scheduled task, and the trials of the package and of the installer. What that found is corrected, or written down under [Checks and their sandbox](#checks-and-their-sandbox). The suite also runs on GitHub's Windows machines when a commit asks for it ([CONTRIBUTING.md](../CONTRIBUTING.md)). The real Codex has run there through Elamness too, with a stand-in in place of its model ([Codex](#codex)). No agent has done real work on Windows yet, and Claude Code has not run there.
+**Status: early.** On 30 December 2026 it ran on a Windows 11 computer (x64, build 26300) for the first time: the whole test suite, with the mock agent, the web screen in Edge, the daemon as a scheduled task, and the trials of the package and of the installer. What that found is corrected, or written down under [Checks and their sandbox](#checks-and-their-sandbox). The suite also runs on GitHub's Windows machines when a commit asks for it ([CONTRIBUTING.md](../CONTRIBUTING.md)). The real Claude Code and the real Codex have run there through Elamness too, with a stand-in in place of their models ([Claude Code](#claude-code), [Codex](#codex)). No agent has done real work on Windows yet.
 
 A few tests are skipped there: those about things Windows does not have, such as file modes, and those of the Linux and macOS sandboxes. `tests/test_windows.py` tests the calls to Windows itself, and `tests/test_sandbox_windows.py` attacks the sandbox for checks (below) on a Windows 11 machine; both run only there.
 
@@ -46,6 +46,15 @@ Leave it running, and run `elam open` in a second window. It has no sandbox for 
 
 - **Approving a PowerShell call.** Claude Code matches PowerShell rules without regard to case and resolves aliases first, so a rule could cover more than the call that was shown. With Git for Windows installed, Claude Code has its Bash tool too, whose calls can be approved.
 
+## Claude Code
+
+On 31 December 2026 the real Claude Code (2.1.358) ran through Elamness on GitHub's Windows machines, Windows Server 2025 (x64) and Windows 11 (ARM), with a stand-in that played its model. It was installed by the line Elamness shows. This runs again every week, with the newest version ([agents.yml](../.github/workflows/agents.yml)).
+
+- The rule for its workspace holds: edits inside went through, and a command nobody had allowed was refused and reached the inbox. The rule names a Windows path the way Claude Code wants it (`//c/Users/...`).
+- An approved command went through, and a call approved once went through once.
+- It ended with its run, with everything it had started, and with a daemon that was killed.
+- [Runs that go wrong](../bench/README.md#runs-that-go-wrong) ended there as they do on a Mac, all 16. On Windows 11 their checks ran in the sandbox below; a server has none, so there they ran without.
+
 ## Codex
 
 Codex gives the commands it runs to a sandbox of its own, on Windows as elsewhere. It has more than one there, and Elamness uses the one Codex calls its default, whatever your Codex settings say (`-c windows.sandbox="elevated"`).
@@ -70,7 +79,7 @@ Why not the others:
 
 - Signing the installers, and updates from inside the app.
 - Pressing **Install Git** where Windows asks an administrator first. CI's accounts have those rights from the start, so Windows does not ask there.
-- A run of either agent on a real model. For Claude Code, the form of a Windows path in its rules (`//c/Users/...`), and that the hook behind a one-time approval is started without a shell, are from its documentation.
+- A run of either agent on a real model.
 
 ## Checks and their sandbox
 

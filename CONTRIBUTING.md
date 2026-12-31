@@ -77,6 +77,7 @@ branch depend on the last commit's message.
 - Pull requests run the Linux suite on Python 3.11 and 3.14 and the Chrome tests on Linux.
 - `[windows]` adds the Windows tests, sandbox and installer jobs to a push.
 - `[all checks]` runs the full platform matrix, including the package and desktop smoke tests.
+- `[agents]` runs the newest Claude Code and Codex against a stand-in for their models, on all three systems. That also happens by itself every Monday, and spends nothing.
 
 Flag platform-specific changes in your pull request so a maintainer can run those jobs.
 

@@ -2,6 +2,10 @@
 
 What changed, newest first. Elamness is early: the API and the event fields may still change from one version to the next, though logs written by older versions keep replaying.
 
+## Not released yet
+
+- **The real Claude Code has run through Elamness on Windows,** on Windows 11 and on Windows Server, with a stand-in in place of its model: its edits, refusals, one-time approvals and the benchmark of runs that go wrong. Nothing had to be changed for it. [docs/windows.md](docs/windows.md#claude-code) says what was tried. The same trials run every week with the newest Claude Code and Codex.
+
 ## 0.1.4, 31 December 2026
 
 - **The installer for Windows 11 is in the release,** for Intel and AMD processors and for ARM ones. It brings the app, a Python of its own and the sandbox for checks, and needs no administrator. It is not signed yet, so Windows warns before it runs; [docs/windows.md](docs/windows.md#install) has the steps.
